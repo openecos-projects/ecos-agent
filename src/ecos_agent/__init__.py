@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from .contracts.loader import CONTRACT
+from ecos_agent.contracts.loader import CONTRACT
 
 SERVER_NAME = CONTRACT["serverName"]
 CONTRACT_VERSION = CONTRACT["contractVersion"]
@@ -15,6 +15,6 @@ MCP_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 
 
 def run_mcp(argv: Sequence[str] | None = None) -> int:
-    from .main import run_mcp as run
+    from ecos_agent.cli.mcp import run_mcp as run
 
     return run(argv)

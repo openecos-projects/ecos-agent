@@ -1,3 +1,3 @@
-from .cli.main import main
+from ecos_agent.cli.main import main
 
 raise SystemExit(main())

@@ -3,11 +3,8 @@
 import sys
 from typing import Any
 
-Arguments = dict[str, Any]
-
-
-class ValidationError(ValueError):
-    """Input is outside the supported schema."""
+from ecos_agent.core.errors import ValidationError
+from ecos_agent.core.models import Arguments
 
 
 def _validate_value(name: str, value: Any, schema: dict[str, Any]) -> None:

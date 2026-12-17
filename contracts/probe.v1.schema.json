@@ -73,6 +73,13 @@
         "string",
         "null"
       ]
+    },
+    "frontendOperations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     }
   },
   "required": [
@@ -90,7 +97,8 @@
     "cloudProxyAvailable",
     "missingCapabilities",
     "eccVersion",
-    "eccFeVersion"
+    "eccFeVersion",
+    "frontendOperations"
   ],
   "additionalProperties": false
 }

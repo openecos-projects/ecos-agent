@@ -34,12 +34,12 @@ def test_cloud_http_client_config(client, token_env, monkeypatch):
     url = "https://factory.openecos.com/eda/api/mcp"
     if client == "codex":
         assert tomllib.loads(result.stdout) == {
-            "mcp_servers": {"ecc_cloud": {"url": url, "bearer_token_env_var": token_env}},
+            "mcp_servers": {"ecos_ecc": {"url": url, "bearer_token_env_var": token_env}},
         }
     else:
         assert json.loads(result.stdout) == {
             "mcpServers": {
-                "ecc-cloud": {
+                "ecos-ecc": {
                     "type": "http",
                     "url": url,
                     "headers": {"Authorization": f"Bearer ${{{token_env}}}"},

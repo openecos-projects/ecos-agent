@@ -6,10 +6,10 @@ from hashlib import sha256
 from importlib.resources import files
 from typing import Any
 
-from ecos_agent.policy import PolicyTier, parse_policy
+from ecos_agent.core.models import PolicyTier, parse_policy
 
 FILENAME = "mcp_contract.v1.json"
-RAW = files(__package__).joinpath(FILENAME).read_bytes()
+RAW = files("ecos_agent.contracts").joinpath(FILENAME).read_bytes()
 DIGEST = sha256(RAW).hexdigest()
 CONTRACT = json.loads(RAW)
 

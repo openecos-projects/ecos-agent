@@ -1,7 +1,7 @@
 """Resolve profile membership and action requirements from the release manifest."""
 
-from .loader import CONTRACT
-from .loader import ToolSpec as ToolSpec
+from ecos_agent.contracts.loader import CONTRACT
+from ecos_agent.contracts.loader import ToolSpec as ToolSpec
 
 TOOLS = {
     t["name"]: ToolSpec.load(t)

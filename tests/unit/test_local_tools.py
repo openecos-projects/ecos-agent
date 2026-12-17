@@ -6,11 +6,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.policy import PolicyTier
-from ecos_agent.tools.local_mutate import LocalMutate
-from ecos_agent.tools.local_read import LocalRead
-from ecos_agent.tools.runner import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
+from ecos_agent.adapters.ecc_backend.read import LocalRead
+from ecos_agent.core.errors import ToolError
+from ecos_agent.core.models import PolicyTier
 
 
 @pytest.fixture
@@ -79,7 +79,7 @@ def test_local_reports_params_and_log_paths(project, local):
     }
     log.unlink()
     log.symlink_to(project / "project.json")
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(ValueError, match="Symbolic links"):
         reader.read_log({**args, "stepId": "cts"})
 
 
@@ -136,7 +136,7 @@ def test_candidate_cannot_run_through_a_baseline_alias(project, local):
     alias = project / "variant"
     alias.rmdir()
     alias.symlink_to(project / "base", target_is_directory=True)
-    with pytest.raises(ToolError, match="shares a directory"):
+    with pytest.raises(ToolError, match="Symbolic links"):
         writer.candidate_run({"candidateId": "candidate"})
     runner.run.assert_not_called()
 
@@ -252,7 +252,7 @@ def test_module_config_is_copy_ready_and_secret_free(monkeypatch):
         check=True,
     )
     assert "private-token" not in completed.stdout
-    config = json.loads(completed.stdout)["mcpServers"]["ecc"]
+    config = json.loads(completed.stdout)["mcpServers"]["ecos-ecc"]
     assert config["args"][-4:] == [
         "--cloud-url",
         "https://example.test/eda",

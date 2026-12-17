@@ -8,11 +8,12 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from ecos_agent.cloud.client import CloudClient, CloudHTTPError
-from ecos_agent.cloud.tools import CloudTools
+from ecos_agent.adapters.cloud.client import CloudClient, CloudHTTPError
+from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.policy import OutputBudgeter, PolicyTier
+from ecos_agent.core.errors import ToolError
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.security.output_budget import OutputBudgeter
 
 _PROJECT = {"projectId": "proj alpha"}
 _WS = {**_PROJECT, "workspaceId": "base"}

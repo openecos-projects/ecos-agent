@@ -1,0 +1,1 @@
+"""OpenECOS adapters cloud rest."""

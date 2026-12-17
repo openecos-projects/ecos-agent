@@ -2,13 +2,10 @@ import json
 
 import pytest
 
-from ecos_agent.policy import (
-    OutputBudgeter,
-    PathGuard,
-    PolicyTier,
-    is_candidate_workspace,
-    parse_policy,
-)
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.security.output_budget import OutputBudgeter
+from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.policy import is_candidate_workspace, parse_policy
 
 
 def test_parse_policy():
@@ -87,7 +84,7 @@ def test_output_budget_counts_utf8_and_json_escaping():
 
 def test_simulation_and_file_edit_policy_at_dispatch():
     from ecos_agent.contracts.catalog import CANONICAL_TOOLS
-    from ecos_agent.mcp.registry import Registry
+    from ecos_agent.protocol.registry import Registry
 
     specs = {spec.name: spec for spec in CANONICAL_TOOLS}
     bindings = [(specs[name], lambda args: args) for name in ("ecc_sim_run", "ecc_file_patch")]

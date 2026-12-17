@@ -5,11 +5,11 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.policy import PolicyTier
-from ecos_agent.tools.local_mutate import LocalMutate
-from ecos_agent.tools.local_read import LocalRead
-from ecos_agent.tools.runner import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
+from ecos_agent.adapters.ecc_backend.read import LocalRead
+from ecos_agent.core.errors import ToolError
+from ecos_agent.core.models import PolicyTier
 
 
 @pytest.fixture

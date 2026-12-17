@@ -6,9 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from ecos_agent.main import _discover, _parser
-from ecos_agent.tools.local_read import LocalRead
-from ecos_agent.tools.runner import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.read import LocalRead
+from ecos_agent.bootstrap import _discover
+from ecos_agent.cli.mcp import _parser
 
 
 def _call(registry, name, arguments):
@@ -19,11 +20,11 @@ def _call(registry, name, arguments):
 @pytest.fixture
 def frontend(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ecos_agent.main.discover_optional_tools",
+        "ecos_agent.bootstrap.discover_optional_tools",
         lambda: {"ecc_fe": "/bin/ecc-fe", "chipgeom_probe_cli": None},
     )
     run = Mock()
-    monkeypatch.setattr("ecos_agent.tools.runner.subprocess.run", run)
+    monkeypatch.setattr("ecos_agent.adapters.ecc_backend.client.run_bounded", run)
 
     def registry(policy="read-only", *options):
         args = _parser().parse_args(["--project", str(tmp_path), "--policy", policy, *options])

@@ -5,11 +5,12 @@ import pytest
 
 from ecos_agent import MCP_PROTOCOL_VERSIONS
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS, ToolSpec
-from ecos_agent.mcp.protocol import serve
-from ecos_agent.mcp.registry import Registry
-from ecos_agent.mcp.server import Server
-from ecos_agent.playbooks import load_playbooks
-from ecos_agent.policy import OutputBudgeter, PolicyTier
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.knowledge.loader import load_playbooks
+from ecos_agent.protocol.registry import Registry
+from ecos_agent.protocol.server import Server
+from ecos_agent.protocol.stdio import serve
+from ecos_agent.security.output_budget import OutputBudgeter
 
 
 def _request(method, params=None, request_id: int | str | None = 1):

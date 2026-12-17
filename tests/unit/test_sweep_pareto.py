@@ -4,10 +4,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from ecos_agent.main import _discover, _parser
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.tools.runner import EccSubprocessRunner
-from ecos_agent.tools.sweep import compute_pareto_comparison
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.sweep import compute_pareto_comparison
+from ecos_agent.bootstrap import _discover
+from ecos_agent.cli.mcp import _parser
+from ecos_agent.core.errors import ToolError
 
 _PLAN = {
     "workspaceId": "base",

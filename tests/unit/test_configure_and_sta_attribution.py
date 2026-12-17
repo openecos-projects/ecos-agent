@@ -6,13 +6,13 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from ecos_agent.cloud.tools import CloudTools
+from ecos_agent.adapters.cloud.rest.tools import CloudTools
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.configure import project_configure
+from ecos_agent.adapters.ecc_backend.diagnostics import enrich_diagnosis
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS
-from ecos_agent.policy import PolicyTier
-from ecos_agent.tools.diagnostics import enrich_diagnosis
-from ecos_agent.tools.local_configure import project_configure
-from ecos_agent.tools.local_project import LocalProject
-from ecos_agent.tools.runner import EccSubprocessRunner
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.runtime.project import LocalProject
 
 
 def test_configure_policy():

@@ -6,14 +6,16 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from ecos_agent.cloud.tools import CloudTools
+from ecos_agent.adapters.cloud.rest.tools import CloudTools
+from ecos_agent.bootstrap import _discover
+from ecos_agent.cli.mcp import _parser
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS
-from ecos_agent.main import _discover, _parser
-from ecos_agent.mcp.protocol import RpcError
-from ecos_agent.mcp.registry import Registry
-from ecos_agent.policy import OutputBudgeter, PolicyTier, json_text
-from ecos_agent.tools.tuning.managed import select
-from ecos_agent.tools.tuning.planner import plan_space
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.protocol.jsonrpc import RpcError
+from ecos_agent.protocol.registry import Registry
+from ecos_agent.security.output_budget import OutputBudgeter, json_text
+from ecos_agent.sessions.standalone.managed import select
+from ecos_agent.sessions.standalone.planner import plan_space
 
 NAME = "ecc_tune_session"
 SPEC = next(spec for spec in CANONICAL_TOOLS if spec.name == NAME)
@@ -352,8 +354,8 @@ def test_managed_planner_selects_only_from_shortlist(monkeypatch, tmp_path):
 
 
 def test_signoff_evidence_uses_worst_corner_and_report_units(tmp_path):
-    from ecos_agent.tools.local_project import LocalProject
-    from ecos_agent.tools.tuning.evidence import evidence, goal_check
+    from ecos_agent.runtime.project import LocalProject
+    from ecos_agent.sessions.standalone.evidence import evidence, goal_check
 
     (tmp_path / "project.json").write_text(
         json.dumps({"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]})
@@ -387,7 +389,7 @@ def test_signoff_evidence_uses_worst_corner_and_report_units(tmp_path):
 
 @pytest.mark.parametrize("reason", ["pruned", "user_cancelled", "wall_limit"])
 def test_active_run_stops_at_session_boundary(local, tmp_path, reason):
-    from ecos_agent.tools.tuning.store import Store
+    from ecos_agent.sessions.standalone.store import Store
 
     invoke, _ = local
     (tmp_path / "pause_after_floorplan").touch()

@@ -1,0 +1,176 @@
+import io
+import json
+import subprocess
+import sys
+import time
+from unittest.mock import Mock
+
+import pytest
+
+from ecos_agent.adapters.cloud.mcp_bridge import HttpMcpBridge
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.rtl.files import file_patch, file_read
+from ecos_agent.bootstrap import _discover
+from ecos_agent.cli.mcp import _parser
+from ecos_agent.core.errors import ToolError
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.protocol.stdio import MAX_BATCH, MAX_FRAME, MAX_HEADER, serve
+from ecos_agent.runtime.discovery import discover, resolve_ecc_bin
+from ecos_agent.runtime.filesystem import read_bytes
+from ecos_agent.runtime.launch import agent_command
+from ecos_agent.runtime.process import run_bounded
+from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.redaction import redact
+from ecos_agent.sessions.provider import ownership
+from ecos_agent.sessions.standalone.store import Store
+
+
+def test_policy_ceiling_prevents_execution(tmp_path, monkeypatch):
+    monkeypatch.setenv("ECOS_AGENT_MAX_POLICY", "read-only")
+    _, registry = _discover(
+        _parser().parse_args(["--project", str(tmp_path), "--policy", "workspace-write"])
+    )
+    result = registry.call("ecc_file_patch", {"path": "example.v", "content": "unsafe"})
+    assert result["isError"] and "workspace-write" in result["content"][0]["text"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_no_follow_even_after_validation(tmp_path):
+    root = tmp_path / "root"
+    (root / "rtl").mkdir(parents=True)
+    (tmp_path / "source.v").write_text("outside")
+    guard = PathGuard(root)
+    validated = guard.resolve_unlinked("rtl/source.v")
+    validated.parent.rmdir()
+    validated.parent.symlink_to(tmp_path)
+    with pytest.raises(OSError):
+        read_bytes(validated)
+    for name in ("../source.v", "rtl/source.v"):
+        with pytest.raises(ValueError):
+            file_read(guard, {"path": name})
+        with pytest.raises(ValueError):
+            file_patch(guard, {"path": name, "content": "edit"})
+    assert (tmp_path / "source.v").read_text() == "outside"
+
+
+def test_subprocess_secrets_and_library_path(monkeypatch, tmp_path):
+    for key in ("OPENAI_API_KEY", "ECC_API_TOKEN", "PYTHONPATH", "ANTHROPIC_API_KEY", "CUSTOM_PAT"):
+        monkeypatch.setenv(key, "confidential-value")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", str(tmp_path))
+    monkeypatch.setenv("LD_LIBRARY_PATH", "bad")
+    result = EccSubprocessRunner([sys.executable], tmp_path).run(
+        "-c", "import json,os;print(json.dumps(dict(os.environ)))"
+    )
+    assert "confidential-value" not in result.values()
+    assert result["LD_LIBRARY_PATH"] == str(tmp_path)
+    value = redact(
+        {
+            "message": "Bearer hidden-value ECC_API_TOKEN=another-value confidential-value",
+            "password": "password-value",
+        }
+    )
+    assert "-value" not in json.dumps(value)
+
+
+def test_bounded_pipes_and_escalation():
+    result = run_bounded(
+        [
+            sys.executable,
+            "-c",
+            "import sys; print('x'*2000000); print('y'*2000000,file=sys.stderr)",
+        ],
+        limit=1024,
+        timeout=10,
+    )
+    for stream in (result.stdout, result.stderr):
+        assert stream.endswith("[truncated]") and len(stream) < 1100
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_bounded(
+            [
+                sys.executable,
+                "-c",
+                "import time,signal; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(60)",
+            ],
+            timeout=0.4,
+        )
+    assert time.monotonic() - start < 5
+
+
+def test_frozen_discovery_never_recurses(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv("ECOS_ECC_BIN", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    (tmp_path / "ecc").symlink_to(sys.executable)
+    assert resolve_ecc_bin() == ()
+    with pytest.raises(ToolError, match="unavailable"):
+        EccSubprocessRunner([], tmp_path).run("config")
+    assert agent_command() == [sys.executable]
+
+
+def test_managed_discovery(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for name in ("ecc", "managed", "explicit", "slang", "ecc-fe"):
+        p = tmp_path / name
+        p.write_text("#!/bin/sh\nexit 0\n")
+        p.chmod(0o700)
+    managed = str(tmp_path / "managed")
+    for key in ("ECOS_ECC_BIN", "ECOS_FE_CLI", "ECOS_SLANG"):
+        monkeypatch.setenv(key, managed)
+    assert resolve_ecc_bin() == (managed,)
+    assert resolve_ecc_bin("explicit") == (str(tmp_path / "explicit"),)
+    assert discover("slang") == discover("ecc-fe") == managed
+
+
+@pytest.mark.parametrize("entry", ["ecos-agent", "ecos-agent.pyz", "__main__.py", "ecc-mcp"])
+def test_worker_format(monkeypatch, tmp_path, entry):
+    monkeypatch.delenv("ECOS_AGENT_BIN", raising=False)
+    path = tmp_path / entry
+    monkeypatch.setattr(sys, "argv", [str(path)])
+    expected = {"ecos-agent": [str(path)], "ecos-agent.pyz": [sys.executable, "-I", str(path)]}
+    assert agent_command() == expected.get(entry, [sys.executable, "-I", "-m", "ecos_agent"])
+
+
+def test_session_owner_pinned(tmp_path):
+    store = Store(tmp_path)
+    session = "123456abcdef"
+    data = dict(**ownership(), sessionId=session, rounds=[])
+    with store.locked(create=True):
+        store.save(data)
+        assert store.load(session) == data
+        data["provider"] = "studio"
+        store.path(session).write_text(json.dumps(data))
+        with pytest.raises(ToolError, match="provider"):
+            store.load(session)
+
+
+def test_http_bridge_no_replay():
+    client = Mock()
+    bridge = HttpMcpBridge(client, PolicyTier.READ_ONLY)
+    with pytest.raises(ToolError):
+        bridge.call("ecc_sim_run", {})
+    client.request.assert_not_called()
+    client.request.return_value = {"jsonrpc": "2.0", "id": "wrong", "result": {}}
+    with pytest.raises(ToolError):
+        bridge.call("ecc_capabilities", {})
+    client.request.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"Content-Length: 1\r\nContent-Length: 1\r\n\r\n",
+        b"Content-Length: 1\r\nX: " + b"a" * MAX_HEADER + b"\r\n\r\n",
+        f"Content-Length: {MAX_FRAME + 1}\r\n\r\n".encode(),
+        b"x" * (MAX_FRAME + 1),
+        b"[" * 70 + b"]" * 70,
+        json.dumps([{}] * (MAX_BATCH + 1)).encode(),
+        json.dumps(dict(jsonrpc="2.0", method="ping", id="x" * 1025)).encode(),
+    ],
+)
+def test_frame_limits(data):
+    output = io.BytesIO()
+    dispatch = Mock()
+    serve(io.BytesIO(data), output, dispatch)
+    assert b'"error"' in output.getvalue()
+    dispatch.assert_not_called()

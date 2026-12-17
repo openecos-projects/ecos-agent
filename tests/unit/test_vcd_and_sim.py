@@ -5,10 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.policy import PathGuard
-from ecos_agent.tools import local_sim
-from ecos_agent.tools.vcd import parse_vcd
+from ecos_agent.adapters.rtl import simulation as local_sim
+from ecos_agent.adapters.rtl.vcd import parse_vcd
+from ecos_agent.core.errors import ToolError
+from ecos_agent.security.path_guard import PathGuard
 
 VCD = """$timescale 10 ps $end
 $scope module tb $end
@@ -103,17 +103,17 @@ def rtl(tmp_path):
 
 
 def test_local_sim_run_artifacts_and_latest_waveform(rtl, monkeypatch):
-    monkeypatch.setattr(local_sim.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(local_sim, "discover", lambda name: "/bin/" + name)
     calls = []
 
     def run(argv, **options):
         calls.append((argv, options["timeout"]))
         if argv[0] == "/bin/vvp":
             (options["cwd"] / "custom.vcd").write_text(VCD)
-            options["stdout"].write(b"simulation output")
-        return subprocess.CompletedProcess(argv, 0)
+            return subprocess.CompletedProcess(argv, 0, "simulation output", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(local_sim.subprocess, "run", run)
+    monkeypatch.setattr(local_sim, "run_bounded", run)
     result = local_sim.sim_run(rtl, {"testbench": "rtl/tb.sv", "topModule": "tb", "timeoutSec": 90})
     sim_id = result["simId"]
     directory = rtl.allowed_root / ".ecc-agent-sim" / sim_id
@@ -152,7 +152,7 @@ def test_local_sim_run_artifacts_and_latest_waveform(rtl, monkeypatch):
     ],
 )
 def test_simulation_records_failures(rtl, monkeypatch, compile_result, run_result, status):
-    monkeypatch.setattr(local_sim.shutil, "which", lambda name: name)
+    monkeypatch.setattr(local_sim, "discover", lambda name: name)
     mocked = Mock(side_effect=[(compile_result, "", "error: stage"), (run_result, "", "")])
     monkeypatch.setattr(local_sim, "_command", mocked)
     result = local_sim.sim_run(rtl, {})
@@ -163,10 +163,10 @@ def test_simulation_records_failures(rtl, monkeypatch, compile_result, run_resul
 
 
 def test_simulation_missing_tools_and_path_guards(rtl, monkeypatch):
-    monkeypatch.setattr(local_sim.shutil, "which", lambda _: None)
+    monkeypatch.setattr(local_sim, "discover", lambda _: None)
     with pytest.raises(ToolError, match="iverilog and vvp"):
         local_sim.sim_run(rtl, {})
-    monkeypatch.setattr(local_sim.shutil, "which", lambda name: name)
+    monkeypatch.setattr(local_sim, "discover", lambda name: name)
     command = Mock()
     monkeypatch.setattr(local_sim, "_command", command)
     with pytest.raises(ToolError, match="traversal"):

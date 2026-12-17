@@ -7,13 +7,16 @@ from unittest.mock import Mock
 
 import pytest
 
+from ecos_agent.adapters.rtl import fastcheck as lint
+from ecos_agent.adapters.rtl.files import file_patch, file_read
+from ecos_agent.bootstrap import _discover
+from ecos_agent.cli.mcp import _parser
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS
-from ecos_agent.main import _discover, _parser
-from ecos_agent.mcp.registry import ToolError
-from ecos_agent.policy import OutputBudgeter, PathGuard, PolicyTier, json_text
-from ecos_agent.tools import local_fastcheck as lint
-from ecos_agent.tools.local_files import file_patch, file_read
-from ecos_agent.tools.local_project import LocalProject
+from ecos_agent.core.errors import ToolError
+from ecos_agent.core.models import PolicyTier
+from ecos_agent.runtime.project import LocalProject
+from ecos_agent.security.output_budget import OutputBudgeter, json_text
+from ecos_agent.security.path_guard import PathGuard
 
 
 def test_schema():
@@ -140,7 +143,7 @@ def test_stderr_fallback_retains_totals_within_wire_budget(tmp_path, monkeypatch
     monkeypatch.setattr(lint, "discover", lambda _: "/bin/slang")
     stderr = ("rtl/top.sv:2:3: error: " + '"\\' * 250 + "\n") * 500
     run = Mock(return_value=subprocess.CompletedProcess([], 1, stderr=stderr))
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(lint, "run_bounded", run)
     result = lint.fastcheck(
         LocalProject(tmp_path, None),
         {"engines": ["slang"], "overrides": [{"path": "rtl/top.sv", "content": ""}]},
@@ -200,7 +203,9 @@ def test_concurrent_create_from_preview(tmp_path):
 
 def test_read_only_registry_reports_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(lint, "discover", lambda _: "/bin/slang")
-    monkeypatch.setattr(subprocess, "run", Mock(side_effect=subprocess.TimeoutExpired("slang", 15)))
+    monkeypatch.setattr(
+        lint, "run_bounded", Mock(side_effect=subprocess.TimeoutExpired("slang", 15))
+    )
     _, registry = _discover(_parser().parse_args(["--project", str(tmp_path)]))
     assert registry is not None
     response = registry.call(
@@ -221,17 +226,17 @@ def test_read_only_registry_reports_timeout(tmp_path, monkeypatch):
 
 
 def test_external_edit_while_patch_is_staged(tmp_path, monkeypatch):
-    from ecos_agent.tools import local_files
+    from ecos_agent.runtime import filesystem
 
     path = tmp_path / "top.v"
     path.write_text("original")
-    create_temp = local_files.tempfile.mkstemp
+    create_temp = filesystem.stage
 
     def external_edit(**kwargs):
         path.write_text("external")
         return create_temp(**kwargs)
 
-    monkeypatch.setattr(local_files.tempfile, "mkstemp", external_edit)
+    monkeypatch.setattr(filesystem, "stage", external_edit)
     args = {
         "path": "top.v",
         "content": "replacement",
