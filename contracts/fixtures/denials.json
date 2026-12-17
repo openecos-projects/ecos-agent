@@ -1,0 +1,17 @@
+[
+  {
+    "name": "ecc_macro_manage",
+    "arguments": {
+      "action": "set",
+      "workspaceId": "base"
+    },
+    "policy": "candidate",
+    "required": "workspace-write"
+  },
+  {
+    "name": "ecc_sim_run",
+    "arguments": {},
+    "policy": "read-only",
+    "required": "candidate"
+  }
+]

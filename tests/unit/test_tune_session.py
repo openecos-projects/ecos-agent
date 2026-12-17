@@ -7,11 +7,11 @@ from unittest.mock import Mock, call
 import pytest
 
 from ecos_agent.cloud.tools import CloudTools
+from ecos_agent.contracts.catalog import CANONICAL_TOOLS
 from ecos_agent.main import _discover, _parser
 from ecos_agent.mcp.protocol import RpcError
 from ecos_agent.mcp.registry import Registry
 from ecos_agent.policy import OutputBudgeter, PolicyTier, json_text
-from ecos_agent.tools.schema import CANONICAL_TOOLS
 from ecos_agent.tools.tuning.managed import select
 from ecos_agent.tools.tuning.planner import plan_space
 

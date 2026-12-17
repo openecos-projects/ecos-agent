@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ecos_agent import MCP_PROTOCOL_VERSIONS, __version__
+from ecos_agent import MCP_PROTOCOL_VERSIONS, SERVER_NAME, __version__
 
 from .protocol import RpcError
 from .registry import Registry
@@ -31,7 +31,7 @@ class Server:
                         version if version in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0]
                     ),
                     "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
-                    "serverInfo": {"name": "ecc-mcp", "version": __version__},
+                    "serverInfo": {"name": SERVER_NAME, "version": __version__},
                 }
             case "notifications/initialized" | "ping":
                 return {}

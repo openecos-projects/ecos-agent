@@ -10,9 +10,9 @@ import pytest
 
 from ecos_agent.cloud.client import CloudClient, CloudHTTPError
 from ecos_agent.cloud.tools import CloudTools
+from ecos_agent.contracts.catalog import CANONICAL_TOOLS
 from ecos_agent.mcp.registry import ToolError
 from ecos_agent.policy import OutputBudgeter, PolicyTier
-from ecos_agent.tools.schema import CANONICAL_TOOLS
 
 _PROJECT = {"projectId": "proj alpha"}
 _WS = {**_PROJECT, "workspaceId": "base"}

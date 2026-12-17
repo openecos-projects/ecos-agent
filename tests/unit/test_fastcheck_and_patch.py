@@ -7,13 +7,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from ecos_agent.contracts.catalog import CANONICAL_TOOLS
 from ecos_agent.main import _discover, _parser
 from ecos_agent.mcp.registry import ToolError
 from ecos_agent.policy import OutputBudgeter, PathGuard, PolicyTier, json_text
 from ecos_agent.tools import local_fastcheck as lint
 from ecos_agent.tools.local_files import file_patch, file_read
 from ecos_agent.tools.local_project import LocalProject
-from ecos_agent.tools.schema import CANONICAL_TOOLS
 
 
 def test_schema():

@@ -1,0 +1,1639 @@
+{
+  "serverName": "ecc-mcp",
+  "contractVersion": "1.0.0",
+  "profiles": {
+    "core": [
+      "ecc_capabilities",
+      "ecc_list_projects",
+      "ecc_project_info",
+      "ecc_workspace_status",
+      "ecc_diagnose",
+      "ecc_read_report",
+      "ecc_read_log",
+      "ecc_param_list",
+      "ecc_param_diff",
+      "ecc_mpc_validate",
+      "ecc_compare_workspaces",
+      "ecc_candidate_create",
+      "ecc_sweep_create",
+      "ecc_sweep_compare",
+      "ecc_candidate_run",
+      "ecc_job_status",
+      "ecc_candidate_adopt",
+      "ecc_param_apply",
+      "ecc_macro_manage",
+      "ecc_file_list",
+      "ecc_file_read",
+      "ecc_file_patch",
+      "ecc_sim_run",
+      "ecc_waveform_inspect",
+      "ecc_geometry_probe",
+      "ecc_fastcheck",
+      "ecc_project_configure",
+      "ecc_tune_session"
+    ],
+    "frontend": [
+      "ecc_fe_check"
+    ],
+    "local-geometry": [
+      "ecc_geom_probe"
+    ]
+  },
+  "sourceEccCommit": "40a4b8928fe62af48f0d736beaa20ac8233735c9",
+  "canonicalCount": 28,
+  "canonicalTools": [
+    {
+      "name": "ecc_capabilities",
+      "description": "Discover runtime capabilities before choosing tools for this session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_list_projects",
+      "description": "List accessible projects to obtain an exact cloud project ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_project_info",
+      "description": "Read design metadata and discover exact workspace IDs for subsequent calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_workspace_status",
+      "description": "Read workspace flow status to identify failed or pending steps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_diagnose",
+      "description": "Triage failures and QoR with bounded findings, critical paths, and DRC hotspots.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "includeMpc": {
+            "type": "boolean",
+            "description": "Include MPC validation in the diagnosis."
+          },
+          "maxFindings": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cap returned findings, e.g. 5 for triage."
+          },
+          "maxCriticalPaths": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cap reported critical paths, e.g. 3 for timing triage."
+          },
+          "maxDrcHotspots": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cap reported DRC hotspots, e.g. 5 for signoff triage."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_read_report",
+      "description": "Inspect overview or signoff readiness, or request a single step by stepId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Step ID from ecc_workspace_status."
+          },
+          "report": {
+            "enum": [
+              "overview",
+              "step",
+              "signoff"
+            ],
+            "description": "Use step with stepId, signoff for readiness, or overview."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_read_log",
+      "description": "Read a step log, search workspace logs, or isolate structured failures and events.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Step ID from ecc_workspace_status."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text to search for across workspace logs."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Starting byte offset in the log."
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum bytes of text to return."
+          },
+          "errorsOnly": {
+            "type": "boolean",
+            "description": "Return failure evidence for stepId. Use separately from events."
+          },
+          "events": {
+            "type": "boolean",
+            "description": "Return structured events, optionally filtered by level or stepId."
+          },
+          "level": {
+            "enum": [
+              "warning",
+              "error",
+              "info"
+            ],
+            "description": "Minimum severity when events=true."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_param_list",
+      "description": "Look up supported parameter keys before setting overrides.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "step": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter parameters by flow step."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Include defaults when listing parameters."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_param_diff",
+      "description": "Inspect overrides and baseline values before selecting keys.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "step": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter parameters by flow step."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Include defaults when listing parameters."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_mpc_validate",
+      "description": "Validate MPC metadata and the five-port mpc66-v1 RTL contract. Start locally with {}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "rtl": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Local project-relative RTL source containing the top module."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_compare_workspaces",
+      "description": "Compare committed evidence for workspaceId (baseline) and otherWorkspaceId (candidate).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "otherWorkspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact ID of the comparison workspace, usually the candidate."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "otherWorkspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_candidate_create",
+      "description": "Fork workspaceId with overrides. Use the returned candidate ID to run and compare.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "First flow step in the selected range."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Last flow step in the selected range."
+          },
+          "candidateId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Omit to generate an ID, or start with cand_ or ecc_cand_."
+          },
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Parameter overrides as key=value strings from ecc_param_list."
+          },
+          "skipDisplayPlots": {
+            "type": "boolean",
+            "description": "Set true to skip display plots on exploratory candidates (default true)."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Display label for the new candidate."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_sweep_create",
+      "description": "Fork variants from the exact source workspaceId using prefix for candidate IDs. Set skipDisplayPlots=true for speed and runImmediately=false to create without running.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "First flow step in the selected range."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Last flow step in the selected range."
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Start with cand_ or ecc_cand_, e.g. cand_setup."
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "suffix": {
+                  "type": "string",
+                  "description": "Unique ID suffix (defaults to v1, v2, etc.)."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Display label for this candidate."
+                },
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Parameter overrides as key=value strings from ecc_param_list."
+                }
+              },
+              "required": [
+                "sets"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 2,
+            "maxItems": 6,
+            "description": "2-6 variants with sets, optional unique suffix, and label."
+          },
+          "skipDisplayPlots": {
+            "type": "boolean",
+            "description": "Set true to skip display plots on exploratory candidates (default true)."
+          },
+          "runImmediately": {
+            "type": "boolean",
+            "description": "Set false to create without running (default)."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "prefix",
+          "variants"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_sweep_compare",
+      "description": "Rank candidates against the baseline. Review the Pareto frontier before adoption.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "candidateIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "description": "Exact IDs of candidates to compare against workspaceId."
+          },
+          "objectives": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "wns",
+                "tns",
+                "area",
+                "drc",
+                "wirelength"
+              ]
+            },
+            "description": "Metrics used to compute Pareto dominance."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "candidateIds"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_candidate_run",
+      "description": "Run an existing candidate. Poll the returned cloud jobId with ecc_job_status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "First flow step in the selected range."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Last flow step in the selected range."
+          },
+          "only": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Run a single named step."
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "Resume from existing step results."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Force the requested steps to rerun."
+          },
+          "candidateId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact candidate ID returned by candidate or sweep creation."
+          }
+        },
+        "required": [
+          "candidateId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_job_status",
+      "description": "Poll a cloud run by jobId or inspect a local candidate by workspaceId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Omit for the latest active or most recently completed cloud job for workspaceId."
+          },
+          "tail": {
+            "type": "boolean",
+            "description": "Include a bounded cloud job log tail."
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum bytes of text to return."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_candidate_adopt",
+      "description": "dryRun=true previews the exact parameter patch without mutating baseline. Apply selected overrides after human confirmation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "candidateId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact candidate ID returned by candidate or sweep creation."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Only adopt these exact parameter keys from the reviewed diff."
+          },
+          "includeDisplayParams": {
+            "type": "boolean",
+            "description": "Include display-only overrides in the patch (default false)."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Set true to preview the exact parameter patch without mutating baseline."
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Require the destination workspace to match this revision."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason for adopting the reviewed changes."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "candidateId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "workspace-write",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_param_apply",
+      "description": "Set or unset workspace parameter overrides in one batch, optionally guarded by revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Parameter overrides as key=value strings from ecc_param_list."
+          },
+          "unsets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Parameter keys whose workspace overrides should be removed."
+          },
+          "step": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Scope the parameter changes to this step."
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Require the destination workspace to match this revision."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "workspace-write",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_macro_manage",
+      "description": "Use action='show' under read-only policy. Mutations require workspace-write.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "action": {
+            "enum": [
+              "show",
+              "set",
+              "remove",
+              "import"
+            ],
+            "description": "Use show to inspect, set or remove one instance, or import placements."
+          },
+          "instance": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact macro instance name for set or remove."
+          },
+          "x": {
+            "type": "number",
+            "description": "Placement X coordinate for set."
+          },
+          "y": {
+            "type": "number",
+            "description": "Placement Y coordinate for set."
+          },
+          "orientation": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Macro orientation for set."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Local project-relative placement Tcl file for import."
+          },
+          "content": {
+            "type": "string",
+            "description": "Placement Tcl for import. Required in cloud mode."
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Require the destination workspace to match this revision."
+          },
+          "commitStepOutput": {
+            "type": "boolean",
+            "description": "Commit the imported placement as step output."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {
+        "show": "read-only",
+        "set": "workspace-write",
+        "remove": "workspace-write",
+        "import": "workspace-write"
+      }
+    },
+    {
+      "name": "ecc_file_list",
+      "description": "Find project-relative paths by prefix or search source text before reading a file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter by project-relative path prefix, e.g. rtl/."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text to search for in project files."
+          },
+          "maxResults": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum number of results to return."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_file_read",
+      "description": "Read numbered source ranges to locate RTL, testbenches, or exact text for edits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Project-relative source path from ecc_file_list."
+          },
+          "startLine": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "First line to read, starting at 1."
+          },
+          "maxLines": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum number of lines to return."
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum bytes of text to return."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_file_patch",
+      "description": "Pass oldText and newText for an exact edit, or content for a full file replacement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Project-relative source path from ecc_file_list."
+          },
+          "baseSha256": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Expected SHA-256 hex digest before editing. Reject stale writes."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Preview the unified diff and baseSha256 without writing."
+          },
+          "oldText": {
+            "type": "string",
+            "description": "Exact non-empty source excerpt to match, including whitespace."
+          },
+          "newText": {
+            "type": "string",
+            "description": "Replacement for oldText. Use an empty string to delete it."
+          },
+          "replaceAll": {
+            "type": "boolean",
+            "description": "Replace every occurrence when oldText has multiple matches."
+          },
+          "content": {
+            "type": "string",
+            "description": "Complete replacement file text. Omit oldText and newText in this mode."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "workspace-write",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_sim_run",
+      "description": "Run RTL simulation, list saved runs, or inspect a run by simId. rtlFiles lists design RTL sources only (do not include testbench); omit rtlFiles to auto-discover under rtl/.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "action": {
+            "enum": [
+              "run",
+              "list",
+              "detail"
+            ],
+            "description": "Run by default. List and detail are read-only."
+          },
+          "simId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Simulation ID from ecc_sim_run."
+          },
+          "rtlFiles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "rtlFiles lists design RTL sources only (do not include testbench); omit rtlFiles to auto-discover under rtl/."
+          },
+          "testbench": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Project-relative testbench file. Supply it only here."
+          },
+          "topModule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Simulation root module name, usually the testbench module."
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Simulation time budget in seconds."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {
+        "run": "candidate",
+        "list": "read-only",
+        "detail": "read-only"
+      }
+    },
+    {
+      "name": "ecc_waveform_inspect",
+      "description": "Inspect VCD by simId. Bound signals and transitions when tracing X/Z values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "simId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Simulation ID from ecc_sim_run."
+          },
+          "vcdPath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Local project-relative VCD path as an alternative to simId."
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Substrings of hierarchical signal names to inspect."
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "First VCD tick in the inspection window."
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Last VCD tick in the inspection window."
+          },
+          "maxSignals": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cap the number of matching signals returned."
+          },
+          "maxTransitions": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cap total transitions returned across selected signals."
+          },
+          "focusAnomalies": {
+            "type": "boolean",
+            "description": "Show signals with X or Z values in the window first."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_geometry_probe",
+      "description": "Probe saved layout geometry. Begin with a summary for the target workspace.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact workspace ID (e.g., \"baseline\" or an ID from ecc_project_info)."
+          },
+          "manifestPath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Local manifest path relative to project, or omit and use workspaceId."
+          },
+          "query": {
+            "enum": [
+              "summary",
+              "search",
+              "maps",
+              "lvs",
+              "timing",
+              "antenna",
+              "point",
+              "net"
+            ],
+            "description": "Start with summary, then select a focused layout query."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Layout object name to search for."
+          },
+          "netName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Net name for a connectivity lookup."
+          },
+          "instanceName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Instance name to locate."
+          },
+          "pinName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pin name to locate."
+          },
+          "layer": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Numeric layout layer ID."
+          },
+          "bbox": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "Integer layout bounds [xmin, ymin, xmax, ymax]."
+          },
+          "point": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Integer layout coordinates [x, y]."
+          },
+          "radius": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Search radius around point."
+          },
+          "nearest": {
+            "type": "boolean",
+            "description": "Request the nearest layout object."
+          },
+          "mapKind": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Cloud map kind for a maps query."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_fastcheck",
+      "description": "Run sub-second slang/verilator syntax and lint checks. Pass candidate RTL as overrides before applying a diff.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "rtlFiles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 64,
+            "description": "Project-relative RTL sources. Omit to check all configured project RTL files."
+          },
+          "topModule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional top module name override."
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "slang",
+                "verilator"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "Defaults to available engines among slang and verilator."
+          },
+          "overrides": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Unsaved file contents for pre-apply checks without writing to the project."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_project_configure",
+      "description": "Discover RTL tops, clocks, resets and MPC66, or configure and run.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "action": {
+            "enum": [
+              "discover",
+              "configure"
+            ],
+            "description": "Scan RTL or apply project settings."
+          },
+          "rtlFiles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 64,
+            "description": "Project-relative RTL files to scan or register."
+          },
+          "topModule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Top module name to configure."
+          },
+          "clockPort": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Clock port when noClock is false."
+          },
+          "frequencyMhz": {
+            "type": "number",
+            "description": "Clock frequency or delay budget basis in MHz."
+          },
+          "noClock": {
+            "type": "boolean",
+            "description": "Enable flow.no_clock for a purely combinational design."
+          },
+          "flowPreset": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Flow preset, e.g. rtl2gds."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Baseline workspace to ensure (default baseline)."
+          },
+          "runFlow": {
+            "type": "boolean",
+            "description": "Launch the initial flow after configuring."
+          },
+          "fromStep": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Initial flow start step (default synthesis)."
+          },
+          "toStep": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Initial flow end step (default harden)."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Preview changes without writing or running."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "workspace-write",
+      "actionPolicies": {
+        "discover": "read-only",
+        "configure": "workspace-write"
+      }
+    },
+    {
+      "name": "ecc_tune_session",
+      "description": "Start, inspect (status/list), or cancel isolated cand_l2_* parameter-only tuning. Reuse project specTargets, default to proxy sta, and confirm adoption with a human.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "status",
+              "list",
+              "cancel"
+            ]
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Required in cloud mode."
+          },
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source for start or optional list filter."
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "plannerMode": {
+            "enum": [
+              "auto",
+              "managed_llm",
+              "deterministic",
+              "step_approval"
+            ],
+            "default": "auto"
+          },
+          "objective": {
+            "enum": [
+              "balanced",
+              "timing",
+              "area",
+              "power"
+            ],
+            "default": "balanced"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "default": "synthesis",
+            "maxLength": 64
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "default": "sta",
+            "maxLength": 64
+          },
+          "targets": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "targetFrequencyMhz": {
+                "type": "number"
+              },
+              "minSetupWnsNs": {
+                "type": "number"
+              },
+              "minHoldWnsNs": {
+                "type": "number"
+              },
+              "maxDieAreaUm2": {
+                "type": "number"
+              },
+              "maxDrcCount": {
+                "type": "number"
+              },
+              "maxPowerMw": {
+                "type": "number"
+              },
+              "maxIrDropMv": {
+                "type": "number"
+              }
+            }
+          },
+          "maxRounds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 3
+          },
+          "candidatesPerRound": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 2
+          },
+          "stagnationLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "default": 2
+          },
+          "enableStagePruning": {
+            "type": "boolean",
+            "default": true
+          },
+          "maxWallSec": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 172800
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "start"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "workspaceId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "status",
+                    "cancel"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "sessionId"
+              ]
+            }
+          }
+        ]
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {
+        "start": "candidate",
+        "status": "read-only",
+        "list": "read-only",
+        "cancel": "candidate"
+      }
+    }
+  ],
+  "optionalTools": [
+    {
+      "name": "ecc_fe_check",
+      "description": "Check, inspect, or run the local ECC-FE frontend flow.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional project selector. Omit (or pass \".\") for the active local project; in cloud mode pass a project ID from ecc_list_projects."
+          },
+          "action": {
+            "enum": [
+              "check",
+              "status",
+              "qor",
+              "coverage",
+              "handoff",
+              "run"
+            ],
+            "default": "check"
+          },
+          "workspaceDir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "First flow step in the selected range."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Last flow step in the selected range."
+          },
+          "only": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Run a single named step."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {
+        "check": "read-only",
+        "status": "read-only",
+        "qor": "read-only",
+        "coverage": "read-only",
+        "handoff": "read-only",
+        "run": "candidate"
+      }
+    },
+    {
+      "name": "ecc_geom_probe",
+      "description": "Inspect a saved geometry manifest.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
+    }
+  ],
+  "playbooks": [
+    {
+      "filename": "01_setup_and_pdk.md",
+      "slug": "setup_and_pdk",
+      "sha256": "1baf59b67dcd8fa0c3747fbd1a76fc8a872dcf9436e8fe7a05d18a9d8c58c9d0",
+      "bytes": 2039,
+      "uri": "ecc://playbooks/setup_and_pdk",
+      "promptName": "playbook_setup_and_pdk"
+    },
+    {
+      "filename": "02_mpc66_v1_workflow.md",
+      "slug": "mpc66_v1_workflow",
+      "sha256": "c44222f4a6db9af8254bcb3ae9348b61ee38d56adf82ee588506b76049e0d64c",
+      "bytes": 1803,
+      "uri": "ecc://playbooks/mpc66_v1_workflow",
+      "promptName": "playbook_mpc66_v1_workflow"
+    },
+    {
+      "filename": "03_synthesis_and_timing.md",
+      "slug": "synthesis_and_timing",
+      "sha256": "69cff99eac90be1c3500223fc5582a716d9cbfa3e7c3d25f8c66b256cc617a26",
+      "bytes": 2060,
+      "uri": "ecc://playbooks/synthesis_and_timing",
+      "promptName": "playbook_synthesis_and_timing"
+    },
+    {
+      "filename": "04_floorplan_and_macros.md",
+      "slug": "floorplan_and_macros",
+      "sha256": "aba90515615b11a0c898f1a409fbfd81239929b7f603e9920f9cacc0a81cd62f",
+      "bytes": 1727,
+      "uri": "ecc://playbooks/floorplan_and_macros",
+      "promptName": "playbook_floorplan_and_macros"
+    },
+    {
+      "filename": "05_placement_and_congestion.md",
+      "slug": "placement_and_congestion",
+      "sha256": "655792f21f3bd77e28c01a71f36b85b0feaa44ff98f295cb98088078aa6d25b9",
+      "bytes": 1624,
+      "uri": "ecc://playbooks/placement_and_congestion",
+      "promptName": "playbook_placement_and_congestion"
+    },
+    {
+      "filename": "06_cts_and_hold_closure.md",
+      "slug": "cts_and_hold_closure",
+      "sha256": "4177b2621e980d1bd8a0d0342987a625626117d59d66be5385d8f64b34d8bb86",
+      "bytes": 1594,
+      "uri": "ecc://playbooks/cts_and_hold_closure",
+      "promptName": "playbook_cts_and_hold_closure"
+    },
+    {
+      "filename": "07_drc_lvs_signoff.md",
+      "slug": "drc_lvs_signoff",
+      "sha256": "e0aa455f5fbb928c6901b21b6e2708b9e2e3e3fb8d9e0b5a4857e79314924b7c",
+      "bytes": 1614,
+      "uri": "ecc://playbooks/drc_lvs_signoff",
+      "promptName": "playbook_drc_lvs_signoff"
+    },
+    {
+      "filename": "08_candidate_exploration.md",
+      "slug": "candidate_exploration",
+      "sha256": "9e506490d8b9bc44d188f77f3ae904b8403e3ebc79e422c520cb856e62903272",
+      "bytes": 3784,
+      "uri": "ecc://playbooks/candidate_exploration",
+      "promptName": "playbook_candidate_exploration"
+    },
+    {
+      "filename": "09_rtl_sim_and_waveform.md",
+      "slug": "rtl_sim_and_waveform",
+      "sha256": "3c16ad99d24dabcc8204636c0136aebc5cd1448a190ddb8057416d1ba1ba76e2",
+      "bytes": 2560,
+      "uri": "ecc://playbooks/rtl_sim_and_waveform",
+      "promptName": "playbook_rtl_sim_and_waveform"
+    }
+  ]
+}

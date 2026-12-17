@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "agentVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contractVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contractMajor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "contractDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "serverName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "protocolVersions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "backendAvailable": {
+      "type": "boolean"
+    },
+    "frontendAvailable": {
+      "type": "boolean"
+    },
+    "cloudProxyAvailable": {
+      "type": "boolean"
+    },
+    "missingCapabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "eccVersion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "eccFeVersion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "agentVersion",
+    "contractVersion",
+    "contractMajor",
+    "contractDigest",
+    "serverName",
+    "protocolVersions",
+    "profiles",
+    "tools",
+    "backendAvailable",
+    "frontendAvailable",
+    "cloudProxyAvailable",
+    "missingCapabilities",
+    "eccVersion",
+    "eccFeVersion"
+  ],
+  "additionalProperties": false
+}

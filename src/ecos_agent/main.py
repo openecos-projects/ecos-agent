@@ -11,6 +11,7 @@ from pathlib import Path
 from . import MCP_PROTOCOL_VERSIONS
 from .cloud.client import CloudClient, validate_cloud_url
 from .cloud.tools import CloudTools
+from .contracts.catalog import CANONICAL_TOOLS, FE_CHECK, GEOM_PROBE, ToolSpec
 from .mcp.protocol import serve
 from .mcp.registry import Arguments, Registry, ToolHandler
 from .mcp.server import Server
@@ -22,7 +23,6 @@ from .tools.local_mutate import LocalMutate
 from .tools.local_read import LocalRead
 from .tools.local_tune import LocalTune
 from .tools.runner import EccSubprocessRunner, discover_optional_tools, resolve_ecc_bin
-from .tools.schema import CANONICAL_TOOLS, FE_CHECK, GEOM_PROBE, ToolSpec
 from .tools.sweep import LocalSweep
 from .tools.tuning.worker import run_worker
 

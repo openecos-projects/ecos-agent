@@ -4,12 +4,12 @@ import json
 import pytest
 
 from ecos_agent import MCP_PROTOCOL_VERSIONS
+from ecos_agent.contracts.catalog import CANONICAL_TOOLS, ToolSpec
 from ecos_agent.mcp.protocol import serve
 from ecos_agent.mcp.registry import Registry
 from ecos_agent.mcp.server import Server
 from ecos_agent.playbooks import load_playbooks
 from ecos_agent.policy import OutputBudgeter, PolicyTier
-from ecos_agent.tools.schema import CANONICAL_TOOLS, tool
 
 
 def _request(method, params=None, request_id: int | str | None = 1):
@@ -47,7 +47,7 @@ def server():
     resources, prompts = load_playbooks()
     specs = (
         next(spec for spec in CANONICAL_TOOLS if spec.name == "ecc_macro_manage"),
-        tool("large", "Generate sample output"),
+        ToolSpec("ecc_large", "Generate sample output", {}, PolicyTier.READ_ONLY, {}),
     )
     tools = [
         (specs[0], lambda args: {"action": args["action"]}),

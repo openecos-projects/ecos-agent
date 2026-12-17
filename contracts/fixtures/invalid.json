@@ -1,0 +1,26 @@
+[
+  {
+    "name": "ecc_tune_session",
+    "arguments": {
+      "action": "start"
+    },
+    "code": -32602
+  },
+  {
+    "name": "ecc_geometry_probe",
+    "arguments": {
+      "point": [
+        true,
+        0
+      ]
+    },
+    "code": -32602
+  },
+  {
+    "name": "ecc_capabilities",
+    "arguments": {
+      "extra": 1
+    },
+    "code": -32602
+  }
+]

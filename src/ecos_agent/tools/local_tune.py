@@ -7,12 +7,13 @@ import time
 import uuid
 from threading import Thread
 
+from ecos_agent.contracts.catalog import BUDGET
 from ecos_agent.mcp.registry import Arguments, ToolError
 
 from .diagnostics import _number
 from .local_mutate import LocalMutate
 from .local_project import LocalProject
-from .tuning.contract import BUDGET, TARGETS
+from .tuning.contract import TARGETS
 from .tuning.evidence import evidence, goal_check, rank
 from .tuning.managed import managed_planner
 from .tuning.planner import assignments, plan_space, proposals

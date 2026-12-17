@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ecos_agent.mcp.registry import Arguments, ToolError
 from ecos_agent.policy import PathGuard, PolicyTier, is_candidate_workspace, json_text, read_object
 
-from .schema import DEFAULT_SWEEP_OBJECTIVES
+DEFAULT_SWEEP_OBJECTIVES = ("wns", "tns", "area", "drc")
 
 if TYPE_CHECKING:
     from .local_mutate import LocalMutate

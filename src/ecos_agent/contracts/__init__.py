@@ -1,0 +1,1 @@
+"""Versioned public MCP catalog."""

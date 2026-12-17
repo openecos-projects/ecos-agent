@@ -2,6 +2,12 @@
 
 from collections.abc import Sequence
 
+from .contracts.loader import CONTRACT
+
+SERVER_NAME = CONTRACT["serverName"]
+CONTRACT_VERSION = CONTRACT["contractVersion"]
+
+
 __all__ = ["MCP_PROTOCOL_VERSIONS", "run_mcp"]
 
 __version__ = "0.1.0"

@@ -4,6 +4,7 @@ import re
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
+from ecos_agent.contracts.catalog import BUDGET
 from ecos_agent.mcp.registry import Arguments, ToolError
 from ecos_agent.policy import PathGuard, PolicyTier, is_candidate_record
 from ecos_agent.tools.diagnostics import attach_sta_attribution, log_mode, step_events
@@ -15,7 +16,6 @@ from ecos_agent.tools.source_text import (
     text_slice,
 )
 from ecos_agent.tools.sweep import comparison_ids, sweep_targets
-from ecos_agent.tools.tuning.contract import BUDGET
 
 from . import geometry, waveform
 from .client import CloudClient, CloudHTTPError

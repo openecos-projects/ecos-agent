@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "field": {
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "enum"
+          ]
+        }
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "object",
+            "string",
+            "array",
+            "integer",
+            "number",
+            "boolean"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": {
+          "const": false
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "items": {
+          "$ref": "#/$defs/field"
+        },
+        "enum": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "minimum": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maximum": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minItems": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "default": {},
+        "allOf": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "properties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "enum": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "required": [
+                        "enum"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "properties"
+                ],
+                "additionalProperties": false
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "required": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": [
+                  "required"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "if",
+              "then"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "pattern": "^ecc_[a-z0-9_]+$",
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputSchema": {
+          "$ref": "#/$defs/field",
+          "properties": {
+            "type": {
+              "const": "object"
+            }
+          },
+          "required": [
+            "properties",
+            "required",
+            "additionalProperties",
+            "type"
+          ]
+        },
+        "minimumPolicy": {
+          "enum": [
+            "read-only",
+            "candidate",
+            "workspace-write"
+          ]
+        },
+        "actionPolicies": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "read-only",
+              "candidate",
+              "workspace-write"
+            ]
+          }
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "inputSchema",
+        "minimumPolicy",
+        "actionPolicies"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "serverName": {
+      "const": "ecc-mcp"
+    },
+    "contractVersion": {
+      "pattern": "^1\\.\\d+\\.\\d+$",
+      "type": "string"
+    },
+    "sourceEccCommit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "canonicalCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "profiles": {
+      "type": "object",
+      "properties": {
+        "core": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "frontend": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "local-geometry": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "core",
+        "frontend",
+        "local-geometry"
+      ],
+      "additionalProperties": false
+    },
+    "canonicalTools": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tool"
+      }
+    },
+    "optionalTools": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tool"
+      }
+    },
+    "playbooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "pattern": "^[0-9]+_[a-z0-9_]+\\.md$"
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "promptName": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "filename",
+          "slug",
+          "sha256",
+          "bytes",
+          "uri",
+          "promptName"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "serverName",
+    "contractVersion",
+    "sourceEccCommit",
+    "canonicalCount",
+    "profiles",
+    "canonicalTools",
+    "optionalTools",
+    "playbooks"
+  ],
+  "additionalProperties": false
+}
