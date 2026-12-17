@@ -1,0 +1,14 @@
+"""Headless ECC tools over MCP."""
+
+from collections.abc import Sequence
+
+__all__ = ["MCP_PROTOCOL_VERSIONS", "run_mcp"]
+
+__version__ = "0.1.0"
+MCP_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
+
+
+def run_mcp(argv: Sequence[str] | None = None) -> int:
+    from .main import run_mcp as run
+
+    return run(argv)
