@@ -1,0 +1,35 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  artifacts:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - run: |
+          uv sync --locked
+          test "v$(uv run ecos-agent --version)" = "$GITHUB_REF_NAME"
+          uv run ecos-agent contract check
+          uv run ruff format --check src tests scripts
+          uv run ruff check src tests scripts
+          uv run basedpyright
+          uv run pytest
+      - run: |
+          uv build
+          uv run python scripts/build_zipapp.py
+          uv run pyinstaller --clean packaging/ecos-agent.spec
+          dist/ecos-agent/ecos-agent contract check
+          tar -C dist -czf dist/ecos-agent-linux-x86_64.tar.gz ecos-agent
+          uv run python scripts/build_release.py
+          (cd dist && sha256sum --check SHA256SUMS)
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            dist/*.whl dist/*.tar.gz dist/*.pyz dist/release-manifest.json dist/SHA256SUMS

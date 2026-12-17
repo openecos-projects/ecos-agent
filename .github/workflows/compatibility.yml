@@ -1,0 +1,48 @@
+name: Upstream compatibility
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        upstream: [ecc, ecc-fe, ecc_web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - run: uv sync --locked && uv run ecos-agent contract check
+      - if: matrix.upstream == 'ecc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/backend"
+          cd "$RUNNER_TEMP/backend"
+          gh release download --repo openecos-projects/ecc --pattern ecc-cli-linux-x86_64.tar.gz
+          tar xzf ecc-cli-linux-x86_64.tar.gz
+          binary=$(find "$PWD" -type f -name ecc -executable -print -quit)
+          test -n "$binary"
+          cd "$GITHUB_WORKSPACE"
+          ECOS_TEST_ECC_BIN="$binary" uv run pytest tests/integration/test_real_ecc_fork.py
+      - if: matrix.upstream == 'ecc-fe'
+        run: |
+          uv venv "$RUNNER_TEMP/fe"
+          uv pip install --python "$RUNNER_TEMP/fe/bin/python" git+https://github.com/openecos-projects/ecc-fe.git
+          ECOS_TEST_FE_CLI="$RUNNER_TEMP/fe/bin/ecc-fe" uv run pytest tests/integration/test_real_fe.py
+      - if: matrix.upstream == 'ecc_web'
+        env:
+          SNAPSHOT: ${{ vars.ECC_WEB_CONTRACT_URL }}
+        run: |
+          uv run pytest tests/unit/test_cloud_tools.py tests/contract
+          if [ -n "$SNAPSHOT" ]; then
+            curl --proto '=https' -fsS "$SNAPSHOT" -o "$RUNNER_TEMP/web.json"
+            cmp contracts/mcp_contract.v1.json "$RUNNER_TEMP/web.json"
+          else
+            echo "::warning::Set ECC_WEB_CONTRACT_URL to enable live Web snapshot comparison"
+          fi

@@ -2,6 +2,7 @@
 name = "ecos-agent"
 version = "0.1.0"
 description = "Headless OpenECOS EDA gateway and MCP server"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = []
@@ -31,3 +32,6 @@ select = ["E4", "E7", "E9", "F", "I", "B"]
 include = ["src", "scripts"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
+
+[tool.uv.build-backend]
+source-include = ["contracts/**", "docs/**", "README.cn.md", "scripts/*.py", "packaging/*.spec"]

@@ -1,0 +1,100 @@
+# MCP tools in Contract 1.0.0
+
+Use tools/list for full property schemas. The tables summarize the
+[public contract](../contracts/mcp_contract.v1.json). A dash means there is
+no unconditional required field. Some actions need additional selectors.
+Pass exact projectId values in the cloud. In local mode omit projectId for
+the active root. Prefer a dry run before writing and inspect isError before
+using content.
+
+A typical investigation starts with ecc_project_info and ecc_workspace_status.
+Use ecc_diagnose to narrow the issue, then request a report or a smaller log
+slice. For an experiment, fork with ecc_candidate_create, run the returned
+candidateId, compare against the source, and ask for approval before adoption.
+
+## Discovery and evidence
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_capabilities` | — | read-only | Discover runtime capabilities before choosing tools for this session. |
+| `ecc_list_projects` | — | read-only | List accessible projects to obtain an exact cloud project ID. |
+| `ecc_project_info` | — | read-only | Read design metadata and discover exact workspace IDs for subsequent calls. |
+| `ecc_workspace_status` | workspaceId | read-only | Read workspace flow status to identify failed or pending steps. |
+| `ecc_diagnose` | workspaceId | read-only | Triage failures and QoR with bounded findings, critical paths, and DRC hotspots. |
+| `ecc_read_report` | workspaceId | read-only | Inspect overview or signoff readiness, or request a single step by stepId. |
+| `ecc_read_log` | workspaceId | read-only | Read a step log, search workspace logs, or isolate structured failures and events. |
+| `ecc_job_status` | — | read-only | Poll a cloud run by jobId or inspect a local candidate by workspaceId. |
+| `ecc_mpc_validate` | — | read-only | Validate MPC metadata and the five-port mpc66-v1 RTL contract. Start locally with {}. |
+
+## Workspace and parameters
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_param_list` | — | read-only | Look up supported parameter keys before setting overrides. |
+| `ecc_param_diff` | — | read-only | Inspect overrides and baseline values before selecting keys. |
+| `ecc_compare_workspaces` | workspaceId, otherWorkspaceId | read-only | Compare committed evidence for workspaceId (baseline) and otherWorkspaceId (candidate). |
+| `ecc_param_apply` | workspaceId | workspace-write | Set or unset workspace parameter overrides in one batch, optionally guarded by revision. |
+| `ecc_macro_manage` | workspaceId, action | read-only | Use action='show' under read-only policy. Mutations require workspace-write. |
+| `ecc_project_configure` | action | workspace-write | Discover RTL tops, clocks, resets and MPC66, or configure and run. |
+
+## Candidates and bounded sessions
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_candidate_create` | workspaceId | candidate | Fork workspaceId with overrides. Use the returned candidate ID to run and compare. |
+| `ecc_sweep_create` | workspaceId, prefix, variants | candidate | Fork variants from the exact source workspaceId using prefix for candidate IDs. Set skipDisplayPlots=true for speed and runImmediately=false to create without running. |
+| `ecc_sweep_compare` | workspaceId, candidateIds | read-only | Rank candidates against the baseline. Review the Pareto frontier before adoption. |
+| `ecc_candidate_run` | candidateId | candidate | Run an existing candidate. Poll the returned cloud jobId with ecc_job_status. |
+| `ecc_candidate_adopt` | workspaceId, candidateId | workspace-write | dryRun=true previews the exact parameter patch without mutating baseline. Apply selected overrides after human confirmation. |
+| `ecc_tune_session` | action | candidate | Start, inspect (status/list), or cancel isolated cand_l2_* parameter-only tuning. Reuse project specTargets, default to proxy sta, and confirm adoption with a human. |
+
+## Source, simulation and geometry
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_file_list` | — | read-only | Find project-relative paths by prefix or search source text before reading a file. |
+| `ecc_file_read` | path | read-only | Read numbered source ranges to locate RTL, testbenches, or exact text for edits. |
+| `ecc_file_patch` | path | workspace-write | Pass oldText and newText for an exact edit, or content for a full file replacement. |
+| `ecc_fastcheck` | — | read-only | Run sub-second slang/verilator syntax and lint checks. Pass candidate RTL as overrides before applying a diff. |
+| `ecc_sim_run` | — | candidate | Run RTL simulation, list saved runs, or inspect a run by simId. rtlFiles lists design RTL sources only (do not include testbench); omit rtlFiles to auto-discover under rtl/. |
+| `ecc_waveform_inspect` | — | read-only | Inspect VCD by simId. Bound signals and transitions when tracing X/Z values. |
+| `ecc_geometry_probe` | — | read-only | Probe saved layout geometry. Begin with a summary for the target workspace. |
+
+## Optional local profiles
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_fe_check` | — | read-only | Check, inspect, or run the local ECC-FE frontend flow. |
+| `ecc_geom_probe` | path | read-only | Inspect a saved geometry manifest. |
+
+## Action overrides
+
+| Tool | Action and minimum |
+| --- | --- |
+| ecc_macro_manage | show → read-only, set → workspace-write, remove → workspace-write, import → workspace-write |
+| ecc_sim_run | run → candidate, list → read-only, detail → read-only |
+| ecc_project_configure | discover → read-only, configure → workspace-write |
+| ecc_tune_session | start → candidate, status → read-only, list → read-only, cancel → candidate |
+| ecc_fe_check | check → read-only, status → read-only, qor → read-only, coverage → read-only, handoff → read-only, run → candidate |
+
+The core ecc_geometry_probe remains listed without a local probe executable.
+The local-geometry profile adds ecc_geom_probe for manifest paths. The
+frontend profile adds ecc_fe_check. Tool names are never inferred from
+executable names.
+
+## Playbooks
+
+Use resources/read to fetch Markdown or prompts/get to request the same text
+as a user message. Each pair has an independent SHA256 in the manifest.
+
+| Resource URI | Prompt name |
+| --- | --- |
+| `ecc://playbooks/setup_and_pdk` | `playbook_setup_and_pdk` |
+| `ecc://playbooks/mpc66_v1_workflow` | `playbook_mpc66_v1_workflow` |
+| `ecc://playbooks/synthesis_and_timing` | `playbook_synthesis_and_timing` |
+| `ecc://playbooks/floorplan_and_macros` | `playbook_floorplan_and_macros` |
+| `ecc://playbooks/placement_and_congestion` | `playbook_placement_and_congestion` |
+| `ecc://playbooks/cts_and_hold_closure` | `playbook_cts_and_hold_closure` |
+| `ecc://playbooks/drc_lvs_signoff` | `playbook_drc_lvs_signoff` |
+| `ecc://playbooks/candidate_exploration` | `playbook_candidate_exploration` |
+| `ecc://playbooks/rtl_sim_and_waveform` | `playbook_rtl_sim_and_waveform` |

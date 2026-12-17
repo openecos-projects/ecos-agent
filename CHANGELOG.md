@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Extracted the headless gateway from ECC at 40a4b892 under Apache-2.0.
+- Added the ecos-agent command, compact probe, public client configurations,
+  contract export and verification. Retained ecc-mcp and both v1 protocol dates.
+- Published Contract 1.0.0 with 28 core tools, two local capability gates and
+  nine playbooks. Server initialization now reports the implementation version.
+- Added standalone session ownership, bounded subprocess I/O, environment
+  filtering, guarded project updates, zipapp, Linux onedir and Nix packaging.
+
+Review the [migration checklist](docs/migration-from-ecc.md) before switching clients.
