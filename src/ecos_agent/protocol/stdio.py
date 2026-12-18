@@ -88,10 +88,17 @@ def serve(
         except (ValueError, OverflowError, RecursionError):
             response = _error(-32700, "Parse error")
         else:
-            if isinstance(request, list) and request:
-                response = [
-                    result for item in request if (result := _dispatch(item, dispatch)) is not None
-                ] or None
+            if isinstance(request, list):
+                server_owner = getattr(dispatch, "__self__", None)
+                negotiated = getattr(server_owner, "negotiated_version", None)
+                if negotiated == "2025-06-18":
+                    response = _error(-32600, "JSON-RPC batching is disabled in MCP 2025-06-18")
+                elif request:
+                    response = [
+                        result for item in request if (result := _dispatch(item, dispatch)) is not None
+                    ] or None
+                else:
+                    response = _error(-32600, "Invalid Request")
             else:
                 response = _dispatch(request, dispatch)
         if response is not None:

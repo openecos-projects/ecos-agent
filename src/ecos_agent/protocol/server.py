@@ -18,6 +18,7 @@ class Server:
     def __init__(self, registry: Registry):
         self.registry = registry
         self.initialized = False
+        self.negotiated_version: str = MCP_PROTOCOL_VERSIONS[0]
 
     def dispatch(self, method: str, params: dict[str, Any]) -> object:
         registry = self.registry
@@ -25,10 +26,11 @@ class Server:
             case "initialize":
                 version = _string(params, "protocolVersion")
                 self.initialized = True
+                self.negotiated_version = (
+                    version if version in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0]
+                )
                 return {
-                    "protocolVersion": (
-                        version if version in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0]
-                    ),
+                    "protocolVersion": self.negotiated_version,
                     "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
                     "serverInfo": {"name": SERVER_NAME, "version": __version__},
                 }

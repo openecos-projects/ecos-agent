@@ -245,9 +245,10 @@ def log_mode(args: Arguments) -> str | None:
 def failure_record(row: Arguments) -> Arguments:
     failure = row.get("failure")
     raw = failure if isinstance(failure, dict) else {}
-    if not raw and not row.get("failure_kind"):
+    if not raw and not row.get("failure_kind") and not row.get("failure_code"):
         return {}
-    return {
+    # Preserve all canonical DiagnosticRecord v2 fields without stripping authoritative metadata.
+    out: Arguments = {
         "kind": raw.get("kind") or row.get("failure_kind"),
         "code": raw.get("code") or row.get("failure_code"),
         "reason": row.get("reason") or raw.get("reason") or raw.get("summary"),
@@ -258,6 +259,28 @@ def failure_record(row: Arguments) -> Arguments:
         "hint": raw.get("hint") or row.get("hint"),
         "evidence": raw.get("evidence", []),
     }
+    for preserved_key in (
+        "schema_version",
+        "occurrence_id",
+        "fingerprint",
+        "category",
+        "severity",
+        "confidence",
+        "origin",
+        "producer",
+        "outcome",
+        "termination_refs",
+        "facts",
+        "actions",
+        "repro_ref",
+        "cause_step",
+        "recovery_start_step",
+        "blocked_steps",
+        "affected_steps",
+    ):
+        if preserved_key in raw and raw[preserved_key] is not None:
+            out[preserved_key] = raw[preserved_key]
+    return out
 
 
 def step_notices(row: Arguments) -> Iterable[Arguments]:
