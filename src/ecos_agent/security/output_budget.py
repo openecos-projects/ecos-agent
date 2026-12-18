@@ -9,8 +9,9 @@ def json_text(value: object) -> str:
 MAX_TOOL_BYTES = 16 * 1024
 BUSINESS_PAYLOAD_BUDGET_BYTES = 5000
 P0_BUDGET_BYTES = 1536
-P1_BUDGET_BYTES = 512
-P2_BUDGET_BYTES = 5000
+P1_BUDGET_BYTES = 1968
+P2_BUDGET_BYTES = 1024
+P3_BUDGET_BYTES = 472
 MAX_NUMERIC_FACTS_BP = 8
 wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
 
@@ -91,7 +92,7 @@ def _compact_repair_card_p0(raw: dict) -> dict:
     return card
 
 
-def _compact_facts_p1(raw: dict) -> dict:
+def _compact_facts_p1(raw: dict, max_bytes: int = P1_BUDGET_BYTES) -> dict:
     out: dict = {}
     for k, v in raw.items():
         if not isinstance(k, str) or len(k) > 64:
@@ -103,7 +104,7 @@ def _compact_facts_p1(raw: dict) -> dict:
         else:
             continue
         candidate = {**out, k: val}
-        if len(json_text(candidate).encode("utf-8")) > P1_BUDGET_BYTES:
+        if len(json_text(candidate).encode("utf-8")) > max_bytes:
             break
         out[k] = val
     return out
@@ -143,7 +144,8 @@ class OutputBudgeter:
             return serialized
 
         # P0-10 / ADR-D3: NEVER emit truncated broken JSON string previews (`raw[:lo]`).
-        # Always return a valid structured priority-projected envelope (P0 <= 1536 B, P1 <= 512 B, P2 <= 5000 B).
+        # Always return a valid structured priority-projected envelope:
+        # P0 <= 1,536 B, P1 <= 1,968 B, P2 <= 1,024 B, total business payload <= 5,000 B.
         src = value if isinstance(value, dict) else {}
         p0: dict = {
             "truncated": True,
@@ -173,19 +175,21 @@ class OutputBudgeter:
         p1_used = 0
         if isinstance(src.get("summary"), str):
             clipped = _clip_utf8(src["summary"], 240)
-            s_bytes = len(clipped.encode("utf-8"))
+            s_bytes = len(json_text(clipped).encode("utf-8"))
             cand = {**p0, "summary": clipped}
             if p1_used + s_bytes <= P1_BUDGET_BYTES and self.fits_wire_budget(json_text(cand)):
                 p0["summary"] = clipped
                 p1_used += s_bytes
         if isinstance(src.get("facts"), dict):
-            compact_facts = _compact_facts_p1(src["facts"])
+            compact_facts = _compact_facts_p1(src["facts"], max(0, P1_BUDGET_BYTES - p1_used))
             f_bytes = len(json_text(compact_facts).encode("utf-8"))
             if compact_facts and p1_used + f_bytes <= P1_BUDGET_BYTES:
                 cand = {**p0, "facts": compact_facts}
                 if self.fits_wire_budget(json_text(cand)):
                     p0["facts"] = compact_facts
+                    p1_used += f_bytes
 
+        p2_used = 0
         if isinstance(src.get("evidence"), list) and src["evidence"]:
             compact_ev = []
             for item in src["evidence"]:
@@ -200,12 +204,20 @@ class OutputBudgeter:
                     slim["text"] = _clip_utf8(item["text"], 240)
                 if isinstance(item.get("excerpt"), str):
                     slim["excerpt"] = _clip_utf8(item["excerpt"], 240)
-                if len(json_text(compact_ev + [slim]).encode("utf-8")) > P2_BUDGET_BYTES:
+                if p2_used + len(json_text(compact_ev + [slim]).encode("utf-8")) > P2_BUDGET_BYTES:
                     break
                 compact_ev.append(slim)
             if compact_ev:
+                ev_bytes = len(json_text(compact_ev).encode("utf-8"))
                 cand = {**p0, "evidence": compact_ev}
-                if self.fits_wire_budget(json_text(cand)):
+                if p2_used + ev_bytes <= P2_BUDGET_BYTES and self.fits_wire_budget(json_text(cand)):
                     p0["evidence"] = compact_ev
+                    p2_used += ev_bytes
+        if isinstance(src.get("repro_ref"), dict):
+            repro_bytes = len(json_text(src["repro_ref"]).encode("utf-8"))
+            if repro_bytes <= 512 and p2_used + repro_bytes <= P2_BUDGET_BYTES:
+                cand = {**p0, "repro_ref": src["repro_ref"]}
+                if self.fits_wire_budget(json_text(cand)):
+                    p0["repro_ref"] = src["repro_ref"]
 
         return json_text(p0)
