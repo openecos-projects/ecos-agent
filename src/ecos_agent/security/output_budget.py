@@ -110,6 +110,26 @@ def _compact_facts_p1(raw: dict, max_bytes: int = P1_BUDGET_BYTES) -> dict:
     return out
 
 
+def _exceeds_tier_budgets(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    p1_bytes = 0
+    if "summary" in value and value["summary"] is not None:
+        p1_bytes += len(json_text(value["summary"]).encode("utf-8"))
+    if "facts" in value and value["facts"] is not None:
+        p1_bytes += len(json_text(value["facts"]).encode("utf-8"))
+    if p1_bytes > P1_BUDGET_BYTES:
+        return True
+    p2_bytes = 0
+    if "evidence" in value and value["evidence"] is not None:
+        p2_bytes += len(json_text(value["evidence"]).encode("utf-8"))
+    if "repro_ref" in value and value["repro_ref"] is not None:
+        p2_bytes += len(json_text(value["repro_ref"]).encode("utf-8"))
+    if p2_bytes > P2_BUDGET_BYTES:
+        return True
+    return False
+
+
 class OutputBudgeter:
     def __init__(self, max_bytes: int = 16384):
         if max_bytes < 1024:
@@ -139,8 +159,11 @@ class OutputBudgeter:
     def encode(self, value: object) -> str:
         serialized = json_text(value)
         raw = serialized.encode("utf-8")
-        # P0-10 / ADR-D3: Enforce BOTH <= 5,000 B business payload cap AND <= max_bytes dual-payload wire frame!
-        if self.fits_wire_budget(serialized, value if isinstance(value, dict) else None):
+        # P0-10 / ADR-D3: Enforce ALL tiered sub-budgets (P1 <= 1,968 B, P2 <= 1,024 B) AND <= 5,000 B business
+        # payload cap AND <= maxBytes dual-payload wire frame before taking the fast path!
+        if not _exceeds_tier_budgets(value) and self.fits_wire_budget(
+            serialized, value if isinstance(value, dict) else None
+        ):
             return serialized
 
         # P0-10 / ADR-D3: NEVER emit truncated broken JSON string previews (`raw[:lo]`).
