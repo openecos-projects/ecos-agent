@@ -242,6 +242,9 @@ def log_mode(args: Arguments) -> str | None:
     return None
 
 
+from ecos_agent.knowledge.playbook_routing import route_diagnostic
+
+
 def failure_record(row: Arguments) -> Arguments:
     failure = row.get("failure")
     raw = failure if isinstance(failure, dict) else {}
@@ -280,6 +283,15 @@ def failure_record(row: Arguments) -> Arguments:
     ):
         if preserved_key in raw and raw[preserved_key] is not None:
             out[preserved_key] = raw[preserved_key]
+    # P1-N19: Route every canonical diagnostic through the controlled Playbook / A0 crash circuit breaker.
+    decision = route_diagnostic(out)
+    out["routing"] = {
+        "playbook": decision.playbook_slug,
+        "max_auto_tier": decision.max_auto_tier,
+        "automatic_allowed": decision.automatic_allowed,
+        "halt_reason": decision.halt_reason,
+        "escalation_mode": decision.escalation_mode,
+    }
     return out
 
 
@@ -317,6 +329,25 @@ def enrich_diagnosis(
                     result.setdefault(key, value)
         result.setdefault("stepFailures", failures)
         result.setdefault("notices", notices)
+        # P1-N19: Surface aggregated playbook routing & A0 crash circuit-breaker state on diagnosis payload.
+        routings = [
+            {"step": f.get("step"), "code": f.get("code"), **f["routing"]}
+            for f in failures
+            if isinstance(f.get("routing"), dict)
+        ]
+        if routings:
+            result.setdefault("diagnosticRouting", routings)
+            halted = next((r for r in routings if r.get("halt_reason")), None)
+            if halted is not None:
+                result.setdefault(
+                    "circuitBreaker",
+                    {
+                        "halted": True,
+                        "reason": halted["halt_reason"],
+                        "max_auto_tier": halted.get("max_auto_tier", "A0"),
+                        "automatic_allowed": False,
+                    },
+                )
     _add_clockless_fields(result, status_settings, workspace, project_config)
     with suppress(OSError, ValueError):
         events = runner.run(

@@ -78,8 +78,9 @@ def test_output_budget_counts_utf8_and_json_escaping():
     assert result["truncated"] is True
     assert result["original_bytes"] > 1024
     assert result["max_bytes"] == 1024
-    assert result["data"].startswith('{"value":')
-    assert "�" not in result["data"]
+    assert isinstance(result["hint"], str) and result["hint"]
+    assert "data" not in result  # P0-10 / ADR-D3: no broken sliced JSON string preview
+    assert "\ufffd" not in encoded
 
 
 def test_simulation_and_file_edit_policy_at_dispatch():

@@ -149,7 +149,9 @@ def test_quote_heavy_tool_result_fits_wire_budget(count):
     assert len(wire) <= max_bytes
     preview = json.loads(json.loads(wire)["result"]["content"][0]["text"])
     assert preview["truncated"] is True
-    assert preview["data"].startswith('[{"key":"a"')
+    assert preview["original_bytes"] > 0
+    assert preview["max_bytes"] == max_bytes
+    assert "data" not in preview  # P0-10 / ADR-D3: no broken sliced JSON string preview!
 
 
 def test_batch_omits_notifications(server):
