@@ -3,10 +3,40 @@ on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
 jobs:
-  artifacts:
+  linux-onedir:
     runs-on: ubuntu-22.04
+    container: quay.io/pypa/manylinux_2_34_x86_64
+    env:
+      # PyInstaller needs a shared libpython.
+      UV_MANAGED_PYTHON: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - name: Build and verify Linux onedir
+        shell: bash
+        run: |
+          uv sync --locked
+          uv run pyinstaller --clean packaging/ecos-agent.spec
+          dist/ecos-agent/ecos-agent contract check
+          dist/ecos-agent/ecos-agent probe --json
+          uv run python scripts/check_glibc_ceiling.py dist/ecos-agent
+          tar -C dist --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - ecos-agent \
+            | gzip -n > dist/ecos-agent-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-onedir
+          path: dist/ecos-agent-linux-x86_64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+  artifacts:
+    needs: linux-onedir
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -23,9 +53,12 @@ jobs:
       - run: |
           uv build
           uv run python scripts/build_zipapp.py
-          uv run pyinstaller --clean packaging/ecos-agent.spec
-          dist/ecos-agent/ecos-agent contract check
-          tar -C dist -czf dist/ecos-agent-linux-x86_64.tar.gz ecos-agent
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-onedir
+          path: dist
+      - run: |
+          test -s dist/ecos-agent-linux-x86_64.tar.gz
           uv run python scripts/build_release.py
           (cd dist && sha256sum --check SHA256SUMS)
       - env:

@@ -28,7 +28,7 @@ python3 -I /opt/ecos/ecos-agent.pyz --version
 nix run github:openecos-projects/ecos-agent -- --version
 ```
 
-没有合适 Python 的 Linux x86-64 主机可解压完整的 onedir 包，保留
+没有合适 Python 的 Linux x86_64（glibc >= 2.34）主机可解压完整的 onedir 包，保留
 `_internal` 目录并执行 `ecos-agent/ecos-agent`。需要在 IDE 中长期使用或后台调参时，
 请把程序放到持久目录中，避免引用 AppImage 的临时挂载点。
 
