@@ -31,8 +31,8 @@ nix run github:openecos-projects/ecos-agent -- --version
 ```
 
 For an offline host, verify the release checksums and copy the zipapp to a
-persistent path. On Linux x86-64 without a suitable Python, unpack the entire
-onedir archive and run `ecos-agent/ecos-agent`. Keep its `_internal` directory.
+persistent path. On Linux x86_64 (glibc >= 2.34) without a suitable Python,
+unpack the entire onedir archive and run `ecos-agent/ecos-agent`. Keep its `_internal` directory.
 
 ## Start a server
 
