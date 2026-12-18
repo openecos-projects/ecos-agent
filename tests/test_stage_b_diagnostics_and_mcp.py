@@ -93,3 +93,14 @@ def test_playbook_routing_foreign_keys_and_tool_crash_circuit_breaker() -> None:
     )
     assert exp_dec.playbook_slug == "placement_and_congestion"
     assert exp_dec.automatic_allowed is False
+
+
+def test_playbook_routing_fails_closed_a0_when_resource_unavailable(monkeypatch) -> None:
+    import ecos_agent.contracts.playbook_routing as pr
+
+    monkeypatch.setattr(pr, "load_routing_table", lambda _path=None: (_ for _ in ()).throw(FileNotFoundError("missing")))
+    dec = route_diagnostic({"code": "placement.area_or_density_infeasible", "category": "domain_gate"})
+    assert dec.max_auto_tier == "A0"
+    assert dec.automatic_allowed is False
+    assert dec.halt_reason == "routing_table_unavailable"
+    assert dec.escalation_mode == "manual_escalation"

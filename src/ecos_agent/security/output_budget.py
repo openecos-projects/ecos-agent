@@ -7,6 +7,7 @@ def json_text(value: object) -> str:
 
 
 MAX_TOOL_BYTES = 16 * 1024
+BUSINESS_PAYLOAD_BUDGET_BYTES = 5000
 P0_BUDGET_BYTES = 1536
 P1_BUDGET_BYTES = 512
 P2_BUDGET_BYTES = 5000
@@ -114,18 +115,31 @@ class OutputBudgeter:
             raise ValueError("max_bytes must be at least 1024")
         self.max_bytes = min(max_bytes, MAX_TOOL_BYTES)
 
-    def fits_wire_budget(self, text: str) -> bool:
+    def fits_wire_budget(self, text: str, structured: object | None = None) -> bool:
+        if len(text.encode("utf-8")) > min(BUSINESS_PAYLOAD_BUDGET_BYTES, self.max_bytes):
+            return False
+        if structured is None:
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict):
+                    structured = parsed
+            except Exception:
+                structured = None
+        result: dict[str, object] = {"content": [{"type": "text", "text": text}], "isError": False}
+        if isinstance(structured, dict):
+            result["structuredContent"] = structured
         response = {
             "jsonrpc": "2.0",
             "id": wire_request_id.get(),
-            "result": {"content": [{"type": "text", "text": text}], "isError": False},
+            "result": result,
         }
         return len(json_text(response).encode("utf-8")) + 25 <= self.max_bytes  # stdio framing
 
     def encode(self, value: object) -> str:
         serialized = json_text(value)
         raw = serialized.encode("utf-8")
-        if len(raw) <= self.max_bytes and self.fits_wire_budget(serialized):
+        # P0-10 / ADR-D3: Enforce BOTH <= 5,000 B business payload cap AND <= max_bytes dual-payload wire frame!
+        if self.fits_wire_budget(serialized, value if isinstance(value, dict) else None):
             return serialized
 
         # P0-10 / ADR-D3: NEVER emit truncated broken JSON string previews (`raw[:lo]`).

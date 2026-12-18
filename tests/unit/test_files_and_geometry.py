@@ -210,6 +210,24 @@ def test_diagnose_enriches_failure_notices_no_clock_and_events(agent, project):
                 "reason_log": "cts.log:3",
                 "hint": "define clock",
                 "evidence": evidence,
+                "routing": {
+                    "playbook": None,
+                    "max_auto_tier": "A1",
+                    "automatic_allowed": False,
+                    "halt_reason": None,
+                    "escalation_mode": None,
+                },
+            }
+        ],
+        "diagnosticRouting": [
+            {
+                "step": "cts",
+                "code": "clock",
+                "playbook": None,
+                "max_auto_tier": "A1",
+                "automatic_allowed": False,
+                "halt_reason": None,
+                "escalation_mode": None,
             }
         ],
         "notices": [{"step": "cts", **detail}],

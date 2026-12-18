@@ -242,7 +242,7 @@ def log_mode(args: Arguments) -> str | None:
     return None
 
 
-from ecos_agent.knowledge.playbook_routing import route_diagnostic
+from ecos_agent.contracts.playbook_routing import route_diagnostic
 
 
 def failure_record(row: Arguments) -> Arguments:
