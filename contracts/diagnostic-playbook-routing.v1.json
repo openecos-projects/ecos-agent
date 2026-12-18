@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "owner": "ecos-agent",
+  "description": "Deterministic routing from canonical ECOS diagnostic codes to built-in ecos-agent playbooks. Owned exclusively by L2.5 ecos-agent (zero reverse coupling to ECC).",
+  "default_behavior": {
+    "unknown_code_playbook": null,
+    "experimental_rule_automatic_allowed": false
+  },
+  "routes": {
+    "synthesis.top_not_found": { "playbook": "rtl-intake-and-bringup", "max_auto_tier": "A2" },
+    "synthesis.rtl_error": { "playbook": "rtl-intake-and-bringup", "max_auto_tier": "A2" },
+    "timing.port_not_found": { "playbook": "timing-and-sdc-triage", "max_auto_tier": "A2" },
+    "timing.sdc_mismatch": { "playbook": "timing-and-sdc-triage", "max_auto_tier": "A2" },
+    "macro.manual_placement_required": { "playbook": "macro-floorplan-guidance", "max_auto_tier": "A2" },
+    "placement.area_or_density_infeasible": { "playbook": "physical-density-and-ppa", "max_auto_tier": "A3" },
+    "routing.congestion_infeasible": { "playbook": "physical-density-and-ppa", "max_auto_tier": "A3" },
+    "timing.setup_violated": { "playbook": "timing-and-ppa-closure", "max_auto_tier": "A3" },
+    "timing.hold_violated": { "playbook": "timing-and-ppa-closure", "max_auto_tier": "A3" },
+    "drc.violations_detected": { "playbook": "signoff-drc-lvs-triage", "max_auto_tier": "A3" },
+    "lvs.mismatch_detected": { "playbook": "signoff-drc-lvs-triage", "max_auto_tier": "A2" },
+    "formal.not_equivalent": { "playbook": "formal-equivalence-triage", "max_auto_tier": "A2" },
+    "tool.segfault": { "playbook": "tool-crash-escalation", "max_auto_tier": "A0", "halt_reason": "stopped_tool_defect" },
+    "tool.abort": { "playbook": "tool-crash-escalation", "max_auto_tier": "A0", "halt_reason": "stopped_tool_defect" },
+    "tool.bus_error": { "playbook": "tool-crash-escalation", "max_auto_tier": "A0", "halt_reason": "stopped_tool_defect" },
+    "tool.floating_point_exception": { "playbook": "tool-crash-escalation", "max_auto_tier": "A0", "halt_reason": "stopped_tool_defect" },
+    "tool.illegal_instruction": { "playbook": "tool-crash-escalation", "max_auto_tier": "A0", "halt_reason": "stopped_tool_defect" }
+  }
+}
