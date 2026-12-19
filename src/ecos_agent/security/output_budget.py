@@ -1,4 +1,5 @@
 import json
+import re
 from contextvars import ContextVar
 
 
@@ -43,36 +44,160 @@ def _clip_utf8(value: str, max_bytes: int) -> str:
     return "".join(out)
 
 
-def _compact_ecos_error_p0(raw: dict) -> dict:
-    compact: dict = {}
-    for key in (
-        "schema_version",
-        "occurrence_id",
-        "code",
-        "category",
-        "retryable",
-        "retry_mode",
-        "request_id",
-        "trace_id",
-    ):
-        if key in raw and raw[key] is not None:
-            compact[key] = raw[key]
-    if isinstance(raw.get("message"), str):
-        compact["message"] = _clip_utf8(raw["message"], 256)
-    if isinstance(raw.get("diagnostic"), dict):
-        d = raw["diagnostic"]
-        compact["diagnostic"] = {
-            "occurrence_id": d.get("occurrence_id"),
-            "fingerprint": d.get("fingerprint"),
-            "code": d.get("code"),
-            "category": d.get("category"),
-            "severity": d.get("severity"),
-            "confidence": d.get("confidence"),
-            "origin": d.get("origin"),
-            "summary": _clip_utf8(d["summary"], 200) if isinstance(d.get("summary"), str) else "",
-            "outcome": d.get("outcome"),
-        }
+_P0_SCALAR_CAPS: dict[str, int] = {
+    "code": 96,
+    "occurrence_id": 72,
+    "fingerprint": 80,
+    "request_id": 64,
+    "trace_id": 64,
+    "status": 64,
+}
+_CANONICAL_CODE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+_CANONICAL_ERR_ID_RE = re.compile(r"^err_[A-Za-z0-9_-]{8,64}$")
+_CANONICAL_TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_CANONICAL_DIAG_ID_RE = re.compile(r"^diag_[A-Za-z0-9_-]{8,64}$")
+_CANONICAL_FINGERPRINT_RE = re.compile(r"^v2:[0-9a-f]{32}$")
+_CANONICAL_CATEGORIES = frozenset(
+    {
+        "validation",
+        "domain_gate",
+        "tool_crash",
+        "resource",
+        "concurrency",
+        "contract",
+        "auth_security",
+        "quota",
+        "external_dependency",
+        "engine_internal",
+    }
+)
+_CANONICAL_RETRY_MODES = frozenset(
+    {
+        "never",
+        "transient",
+        "after_reset",
+        "with_changes",
+        "with_resources",
+        "reconcile_remote",
+    }
+)
+_CANONICAL_SEVERITIES = frozenset({"info", "warning", "error", "blocker"})
+_CANONICAL_CONFIDENCES = frozenset({"confirmed", "likely", "unknown"})
+_CANONICAL_ORIGINS = frozenset({"native", "runtime_fact", "unknown"})
+
+
+def _utf8_bytes(obj: object) -> int:
+    return len(json_text(obj).encode("utf-8"))
+
+
+def _clip_canonical_code(raw: object, max_bytes: int = 96) -> str:
+    if not isinstance(raw, str):
+        return "engine.unknown_error"
+    if len(raw.encode("utf-8")) <= max_bytes and _CANONICAL_CODE_RE.match(raw):
+        return raw
+    clipped = _clip_utf8(raw, max_bytes).rstrip(".")
+    if _CANONICAL_CODE_RE.match(clipped):
+        return clipped
+    return "diagnostic.code_truncated"
+
+
+def _normalize_err_occurrence_id(raw: object) -> str:
+    if isinstance(raw, str) and _CANONICAL_ERR_ID_RE.match(raw):
+        return raw
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", raw) if isinstance(raw, str) else ""
+    if cleaned.startswith("err_"):
+        cleaned = cleaned[4:]
+    body = (cleaned if len(cleaned) >= 8 else f"{cleaned}compacted00")[:64]
+    return f"err_{body}"
+
+
+def _compact_ecos_error_core_p0(raw: dict, max_message_bytes: int = 160) -> dict:
+    category = (
+        raw["category"]
+        if isinstance(raw.get("category"), str) and raw["category"] in _CANONICAL_CATEGORIES
+        else "engine_internal"
+    )
+    retry_mode = (
+        raw["retry_mode"]
+        if isinstance(raw.get("retry_mode"), str) and raw["retry_mode"] in _CANONICAL_RETRY_MODES
+        else "never"
+    )
+    raw_msg = (
+        raw["message"]
+        if isinstance(raw.get("message"), str) and raw["message"]
+        else "Error payload compacted."
+    )
+    message = _clip_utf8(raw_msg, max(16, max_message_bytes)) or "Error"
+    compact: dict = {
+        "schema_version": 1,
+        "occurrence_id": _normalize_err_occurrence_id(raw.get("occurrence_id")),
+        "code": _clip_canonical_code(raw.get("code"), 96),
+        "category": category,
+        "retryable": bool(raw.get("retryable", False)),
+        "retry_mode": retry_mode,
+        "message": message,
+    }
+    if isinstance(raw.get("request_id"), str) and raw["request_id"]:
+        compact["request_id"] = _clip_utf8(raw["request_id"], 64)
+    if isinstance(raw.get("trace_id"), str) and _CANONICAL_TRACE_ID_RE.match(raw["trace_id"]):
+        compact["trace_id"] = raw["trace_id"]
     return compact
+
+
+def _compact_diagnostic_summary_p0(raw: dict, max_summary_bytes: int) -> dict:
+    summary_raw = (
+        raw["summary"]
+        if isinstance(raw.get("summary"), str) and raw["summary"]
+        else "Diagnostic compacted"
+    )
+    summary = _clip_utf8(summary_raw, max(8, max_summary_bytes)) or "Diag"
+    return {
+        "occurrence_id": (
+            raw["occurrence_id"]
+            if isinstance(raw.get("occurrence_id"), str)
+            and _CANONICAL_DIAG_ID_RE.match(raw["occurrence_id"])
+            else "diag_compacted00"
+        ),
+        "fingerprint": (
+            raw["fingerprint"]
+            if isinstance(raw.get("fingerprint"), str)
+            and _CANONICAL_FINGERPRINT_RE.match(raw["fingerprint"])
+            else "v2:00000000000000000000000000000000"
+        ),
+        "code": _clip_canonical_code(raw.get("code"), 96),
+        "category": (
+            raw["category"]
+            if isinstance(raw.get("category"), str) and raw["category"] in _CANONICAL_CATEGORIES
+            else "engine_internal"
+        ),
+        "severity": (
+            raw["severity"]
+            if isinstance(raw.get("severity"), str) and raw["severity"] in _CANONICAL_SEVERITIES
+            else "error"
+        ),
+        "confidence": (
+            raw["confidence"]
+            if isinstance(raw.get("confidence"), str)
+            and raw["confidence"] in _CANONICAL_CONFIDENCES
+            else "unknown"
+        ),
+        "origin": (
+            raw["origin"]
+            if isinstance(raw.get("origin"), str) and raw["origin"] in _CANONICAL_ORIGINS
+            else "unknown"
+        ),
+        "summary": summary,
+        "outcome": (
+            raw["outcome"]
+            if isinstance(raw.get("outcome"), dict)
+            else {
+                "execution": "failed",
+                "domain": "not_applicable",
+                "gate": "not_evaluated",
+                "integrity": "unverified",
+            }
+        ),
+    }
 
 
 def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES) -> dict:
@@ -209,31 +334,83 @@ class OutputBudgeter:
         ):
             return serialized
 
-        # P0-10 / ADR-D3: NEVER emit truncated broken JSON string previews (`raw[:lo]`).
-        # Always return a valid structured priority-projected envelope:
-        # P0 <= 1,536 B, P1 <= 1,968 B, P2 <= 1,024 B, total business payload <= 5,000 B.
+        # P0-10 / ADR-D3 / R6-09: NEVER emit truncated broken JSON string previews (`raw[:lo]`).
+        # Allocate mandatory P0 fields FIRST (schema-valid ecos_error, then repair_card/action,
+        # then clipped scalar identity, then optional ecos_error.diagnostic) strictly <= P0_BUDGET_BYTES (1,536 B).
         src = value if isinstance(value, dict) else {}
         p0: dict = {
             "truncated": True,
             "original_bytes": len(raw),
             "max_bytes": self.max_bytes,
-            "hint": "Structured payload trimmed to fit MCP wire budget.",
         }
-        for key in ("code", "occurrence_id", "fingerprint", "request_id", "trace_id", "status"):
-            if key in src and src[key] is not None:
-                p0[key] = src[key]
+
         if isinstance(src.get("ecos_error"), dict):
-            compact_err = _compact_ecos_error_p0(src["ecos_error"])
-            if len(json_text({**p0, "ecos_error": compact_err}).encode("utf-8")) <= P0_BUDGET_BYTES:
-                p0["ecos_error"] = compact_err
-        if isinstance(src.get("repair_card"), dict):
-            compact_rc = _compact_repair_card_p0(src["repair_card"])
-            if len(json_text({**p0, "repair_card": compact_rc}).encode("utf-8")) <= P0_BUDGET_BYTES:
-                p0["repair_card"] = compact_rc
-        elif isinstance(src.get("action"), dict):
-            compact_ac = _compact_repair_card_p0(src["action"])
-            if len(json_text({**p0, "action": compact_ac}).encode("utf-8")) <= P0_BUDGET_BYTES:
-                p0["action"] = compact_ac
+            err_core = _compact_ecos_error_core_p0(src["ecos_error"], 160)
+            if _utf8_bytes({**p0, "ecos_error": err_core}) > P0_BUDGET_BYTES:
+                err_core.pop("request_id", None)
+                err_core.pop("trace_id", None)
+                err_core = _compact_ecos_error_core_p0(
+                    {k: v for k, v in err_core.items() if k not in {"request_id", "trace_id"}},
+                    48,
+                )
+            p0["ecos_error"] = err_core
+
+        for card_key in ("repair_card", "action"):
+            raw_card = src.get(card_key)
+            if not isinstance(raw_card, dict):
+                continue
+            overhead = len(f',"{card_key}":'.encode("utf-8"))
+            rem = min(
+                REPAIR_CARD_BUDGET_BYTES, max(0, P0_BUDGET_BYTES - _utf8_bytes(p0) - overhead)
+            )
+            if rem >= 2:
+                compact_card = _compact_repair_card_p0(raw_card, rem)
+                if _utf8_bytes({**p0, card_key: compact_card}) <= P0_BUDGET_BYTES:
+                    p0[card_key] = compact_card
+
+        for key in ("code", "occurrence_id", "fingerprint", "request_id", "trace_id", "status"):
+            if key not in src or src[key] is None:
+                continue
+            raw_val = src[key]
+            if isinstance(raw_val, str):
+                clipped_val: object = (
+                    _clip_canonical_code(raw_val, _P0_SCALAR_CAPS[key])
+                    if key == "code"
+                    else _clip_utf8(raw_val, _P0_SCALAR_CAPS[key])
+                )
+            elif isinstance(raw_val, (int, float, bool)):
+                clipped_val = raw_val
+            else:
+                continue
+            cand = {**p0, key: clipped_val}
+            if _utf8_bytes(cand) <= P0_BUDGET_BYTES:
+                p0[key] = clipped_val
+
+        if (
+            isinstance(src.get("ecos_error"), dict)
+            and isinstance(src["ecos_error"].get("diagnostic"), dict)
+            and isinstance(p0.get("ecos_error"), dict)
+        ):
+            rem_diag = P0_BUDGET_BYTES - _utf8_bytes(p0)
+            if rem_diag > 160:
+                diag_cand = _compact_diagnostic_summary_p0(
+                    src["ecos_error"]["diagnostic"],
+                    min(200, max(16, rem_diag - 260)),
+                )
+                next_err = {**p0["ecos_error"], "diagnostic": diag_cand}
+                if _utf8_bytes({**p0, "ecos_error": next_err}) <= P0_BUDGET_BYTES:
+                    p0["ecos_error"] = next_err
+                else:
+                    tight_diag = _compact_diagnostic_summary_p0(src["ecos_error"]["diagnostic"], 16)
+                    tight_err = {**p0["ecos_error"], "diagnostic": tight_diag}
+                    if _utf8_bytes({**p0, "ecos_error": tight_err}) <= P0_BUDGET_BYTES:
+                        p0["ecos_error"] = tight_err
+
+        hint = "Structured payload trimmed to fit MCP wire budget."
+        if _utf8_bytes({**p0, "hint": hint}) <= P0_BUDGET_BYTES:
+            p0["hint"] = hint
+        if _utf8_bytes(p0) > P0_BUDGET_BYTES:
+            raise ValueError("P0 compacted diagnostic envelope exceeded P0_BUDGET_BYTES")
 
         if not self.fits_wire_budget(json_text(p0)):
             raise ValueError("Output budget too small for mandatory P0 diagnostic envelope")

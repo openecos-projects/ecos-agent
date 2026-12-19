@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.contracts.playbook_routing import route_diagnostic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import open_binary, read_bytes
@@ -240,9 +241,6 @@ def log_mode(args: Arguments) -> str | None:
             raise ToolError("stepId is required when errorsOnly is enabled")
         return "errors"
     return None
-
-
-from ecos_agent.contracts.playbook_routing import route_diagnostic
 
 
 def failure_record(row: Arguments) -> Arguments:

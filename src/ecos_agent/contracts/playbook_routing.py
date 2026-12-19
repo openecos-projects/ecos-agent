@@ -7,10 +7,10 @@ fail-closed A0 halt (`routing_table_unavailable`) if no resource is available.
 
 from __future__ import annotations
 
-from importlib import resources
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Any
 

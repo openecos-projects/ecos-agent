@@ -95,7 +95,9 @@ def serve(
                     response = _error(-32600, "JSON-RPC batching is disabled in MCP 2025-06-18")
                 elif request:
                     response = [
-                        result for item in request if (result := _dispatch(item, dispatch)) is not None
+                        result
+                        for item in request
+                        if (result := _dispatch(item, dispatch)) is not None
                     ] or None
                 else:
                     response = _error(-32600, "Invalid Request")

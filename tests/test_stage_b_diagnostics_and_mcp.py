@@ -8,7 +8,6 @@ from pathlib import Path
 
 from ecos_agent.adapters.ecc_backend.diagnostics import failure_record
 from ecos_agent.knowledge.playbook_routing import load_routing_table, route_diagnostic
-from ecos_agent.protocol.registry import Registry
 from ecos_agent.protocol.server import Server
 from ecos_agent.protocol.stdio import serve
 
@@ -33,7 +32,9 @@ def test_mcp_2025_06_18_rejects_batch_with_minus_32600() -> None:
     sink = io.BytesIO()
     serve(source, sink, server.dispatch)
 
-    lines = [json.loads(line) for line in sink.getvalue().decode("utf-8").splitlines() if line.strip()]
+    lines = [
+        json.loads(line) for line in sink.getvalue().decode("utf-8").splitlines() if line.strip()
+    ]
     assert len(lines) == 2
     assert lines[0]["result"]["protocolVersion"] == "2025-06-18"
     assert lines[1]["error"]["code"] == -32600
@@ -77,7 +78,11 @@ def test_playbook_routing_foreign_keys_and_tool_crash_circuit_breaker() -> None:
 
     # Tool crash triggers stopped_tool_defect with 0 automatic retries
     crash_dec = route_diagnostic(
-        {"code": "tool.segfault", "category": "tool_crash", "producer": {"rule_maturity": "canonical"}}
+        {
+            "code": "tool.segfault",
+            "category": "tool_crash",
+            "producer": {"rule_maturity": "canonical"},
+        }
     )
     assert crash_dec.halt_reason == "stopped_tool_defect"
     assert crash_dec.automatic_allowed is False
@@ -98,8 +103,14 @@ def test_playbook_routing_foreign_keys_and_tool_crash_circuit_breaker() -> None:
 def test_playbook_routing_fails_closed_a0_when_resource_unavailable(monkeypatch) -> None:
     import ecos_agent.contracts.playbook_routing as pr
 
-    monkeypatch.setattr(pr, "load_routing_table", lambda _path=None: (_ for _ in ()).throw(FileNotFoundError("missing")))
-    dec = route_diagnostic({"code": "placement.area_or_density_infeasible", "category": "domain_gate"})
+    monkeypatch.setattr(
+        pr,
+        "load_routing_table",
+        lambda _path=None: (_ for _ in ()).throw(FileNotFoundError("missing")),
+    )
+    dec = route_diagnostic(
+        {"code": "placement.area_or_density_infeasible", "category": "domain_gate"}
+    )
     assert dec.max_auto_tier == "A0"
     assert dec.automatic_allowed is False
     assert dec.halt_reason == "routing_table_unavailable"
