@@ -22,8 +22,10 @@ from ecos_agent.security.budget_compaction import (
     _compact_facts_p1,
     _compact_repair_card_p0,
     _exceeds_tier_budgets,
+    _is_valid_utf8_str,
     _normalize_remediation_payload,
     _safe_json_bytes,
+    _strip_surrogates,
     _utf8_bytes,
     json_text,
 )
@@ -43,6 +45,21 @@ __all__ = [
 ]
 
 wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
+
+
+def _strip_surrogates_tree(value: object) -> object:
+    if isinstance(value, str):
+        return value if _is_valid_utf8_str(value) else _strip_surrogates(value)
+    if isinstance(value, list):
+        return [_strip_surrogates_tree(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            (k if not isinstance(k, str) or _is_valid_utf8_str(k) else _strip_surrogates(k)): (
+                _strip_surrogates_tree(v)
+            )
+            for k, v in value.items()
+        }
+    return value
 
 
 class OutputBudgeter:
@@ -77,8 +94,13 @@ class OutputBudgeter:
         # remediation values (e.g. 1e400, 10**5000) never raise prior to sanitization.
         raw_bytes = _safe_json_bytes(value)
         normalized = _normalize_remediation_payload(value)
-        serialized = json_text(normalized)
-        normalized_bytes = len(serialized.encode("utf-8"))
+        normalized_bytes = _safe_json_bytes(normalized)
+        if normalized_bytes is None:
+            normalized = _strip_surrogates_tree(normalized)
+            serialized = json_text(normalized)
+            normalized_bytes = len(serialized.encode("utf-8"))
+        else:
+            serialized = json_text(normalized)
         if (
             not _exceeds_tier_budgets(value)
             and not _exceeds_tier_budgets(normalized)

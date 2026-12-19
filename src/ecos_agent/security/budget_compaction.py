@@ -79,11 +79,23 @@ def _utf8_bytes(obj: object) -> int:
     return len(json_text(obj).encode("utf-8"))
 
 
+def _is_valid_utf8_str(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _strip_surrogates(value: str) -> str:
+    return value.encode("utf-8", errors="ignore").decode("utf-8")
+
+
 def _safe_json_bytes(value: object) -> int | None:
-    """Measure UTF-8 JSON bytes without raising on non-JSON values (e.g. 1e400, 10**5000)."""
+    """Measure UTF-8 JSON bytes without raising on non-JSON or lone-surrogate values (R12-06)."""
     try:
         return len(json_text(value).encode("utf-8"))
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, UnicodeEncodeError):
         return None
 
 
@@ -92,14 +104,15 @@ def _is_safe_int(value: object) -> bool:
 
 
 def _clip_utf8(value: str, max_bytes: int) -> str:
-    """Clip string on Unicode scalar boundaries by JSON-serialized UTF-8 bytes (F08 / R6-09)."""
+    """Clip string on Unicode scalar boundaries by JSON-serialized UTF-8 bytes (F08 / R12-06)."""
     if max_bytes <= 0:
         return ""
-    if len(json_text(value).encode("utf-8")) - 2 <= max_bytes:
-        return value
+    safe_val = value if _is_valid_utf8_str(value) else _strip_surrogates(value)
+    if len(json_text(safe_val).encode("utf-8")) - 2 <= max_bytes:
+        return safe_val
     out = []
     used = 0
-    for ch in value:
+    for ch in safe_val:
         ch_bytes = len(json_text(ch).encode("utf-8")) - 2
         if used + ch_bytes > max_bytes:
             break
@@ -111,7 +124,11 @@ def _clip_utf8(value: str, max_bytes: int) -> str:
 def _clip_canonical_code(raw: object, max_bytes: int = 96) -> str:
     if not isinstance(raw, str):
         return "engine.unknown_error"
-    if len(raw.encode("utf-8")) <= max_bytes and _CANONICAL_CODE_RE.match(raw):
+    if (
+        _is_valid_utf8_str(raw)
+        and len(raw.encode("utf-8")) <= max_bytes
+        and _CANONICAL_CODE_RE.match(raw)
+    ):
         return raw
     clipped = _clip_utf8(raw, max_bytes).rstrip(".")
     if _CANONICAL_CODE_RE.match(clipped):
@@ -234,7 +251,13 @@ def _sanitize_numeric_facts_bp(
     for k, v in raw_facts.items():
         if len(bounded) >= MAX_NUMERIC_FACTS_BP:
             break
-        if isinstance(k, str) and len(k) <= 64 and len(k.encode("utf-8")) <= 64 and _is_safe_int(v):
+        if (
+            isinstance(k, str)
+            and len(k) <= 64
+            and _is_valid_utf8_str(k)
+            and len(k.encode("utf-8")) <= 64
+            and _is_safe_int(v)
+        ):
             if max_bytes is not None:
                 next_bounded = {**bounded, k: v}
                 next_size = _safe_json_bytes({**base_card, "numeric_facts_bp": next_bounded})
@@ -250,7 +273,7 @@ def _normalize_remediation_card(
 ) -> dict:
     card: dict = {}
     for k, v in raw.items():
-        if k == "numeric_facts_bp":
+        if k == "numeric_facts_bp" or not isinstance(k, str) or not _is_valid_utf8_str(k):
             continue
         if k == "target_bp":
             if _is_safe_int(v):
@@ -303,7 +326,7 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
         next_size = _safe_json_bytes({**card, key: val})
         if next_size is not None and next_size <= max_bytes:
             card[key] = val
-    if isinstance(raw.get("label"), str):
+    if isinstance(raw.get("label"), str) and _is_valid_utf8_str(raw["label"]):
         limit = 128
         while limit >= 0:
             clipped = _clip_utf8(raw["label"], limit)
@@ -322,7 +345,7 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
 def _compact_facts_p1(raw: dict, max_bytes: int = P1_BUDGET_BYTES) -> dict:
     out: dict = {}
     for k, v in raw.items():
-        if not isinstance(k, str) or len(k) > 64:
+        if not isinstance(k, str) or len(k) > 64 or not _is_valid_utf8_str(k):
             continue
         if isinstance(v, str):
             val: object = _clip_utf8(v, 96)

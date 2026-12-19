@@ -276,3 +276,23 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
     # R11-09: Malformed non-JSON remediation fields (10**5000, inf) never throw
     assert json.loads(budgeter.encode({"action": {"tier": 10**5000}})) == {"action": {}}
     assert json.loads(budgeter.encode({"action": {"tier": float("inf")}})) == {"action": {}}
+
+    # R12-06: Lone UTF-16 surrogates, "__proto__" key, and nested non-finite parity with Web
+    assert json.loads(budgeter.encode({"action": {"numeric_facts_bp": {"\ud800": 1, "z": 2}}})) == {
+        "action": {"numeric_facts_bp": {"z": 2}}
+    }
+    surrogate_compact = json.loads(
+        budgeter.encode({"action": {"label": "\ud800"}, "padding": "x" * 6000})
+    )
+    assert surrogate_compact["truncated"] is True
+    assert surrogate_compact["action"] == {}
+    assert (
+        budgeter.encode({"action": {"numeric_facts_bp": {"__proto__": 1, "z": 2}}})
+        == '{"action":{"numeric_facts_bp":{"__proto__":1,"z":2}}}'
+    )
+    assert json.loads(budgeter.encode({"action": {"tier": {"n": float("inf")}}})) == {"action": {}}
+    nested_inf_compact = json.loads(
+        budgeter.encode({"action": {"tier": {"n": float("inf")}}, "padding": "x" * 6000})
+    )
+    assert nested_inf_compact["truncated"] is True
+    assert nested_inf_compact["action"] == {}
