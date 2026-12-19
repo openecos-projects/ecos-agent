@@ -30,13 +30,15 @@ wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" 
 
 
 def _clip_utf8(value: str, max_bytes: int) -> str:
-    encoded = value.encode("utf-8")
-    if len(encoded) <= max_bytes:
+    """Clip string on Unicode scalar boundaries by JSON-serialized UTF-8 bytes (F08 / R6-09)."""
+    if max_bytes <= 0:
+        return ""
+    if len(json_text(value).encode("utf-8")) - 2 <= max_bytes:
         return value
     out = []
     used = 0
     for ch in value:
-        ch_bytes = len(ch.encode("utf-8"))
+        ch_bytes = len(json_text(ch).encode("utf-8")) - 2
         if used + ch_bytes > max_bytes:
             break
         out.append(ch)
@@ -344,15 +346,20 @@ class OutputBudgeter:
             "max_bytes": self.max_bytes,
         }
 
+        has_remediation = isinstance(src.get("repair_card"), dict) or isinstance(
+            src.get("action"), dict
+        )
+        max_err_envelope_bytes = P0_BUDGET_BYTES - (256 if has_remediation else 0)
         if isinstance(src.get("ecos_error"), dict):
             err_core = _compact_ecos_error_core_p0(src["ecos_error"], 160)
-            if _utf8_bytes({**p0, "ecos_error": err_core}) > P0_BUDGET_BYTES:
-                err_core.pop("request_id", None)
-                err_core.pop("trace_id", None)
-                err_core = _compact_ecos_error_core_p0(
-                    {k: v for k, v in err_core.items() if k not in {"request_id", "trace_id"}},
-                    48,
-                )
+            if _utf8_bytes({**p0, "ecos_error": err_core}) > max_err_envelope_bytes:
+                base_err = {
+                    k: v for k, v in err_core.items() if k not in {"request_id", "trace_id"}
+                }
+                for msg_limit in (120, 64, 32, 16, 8):
+                    err_core = _compact_ecos_error_core_p0(base_err, msg_limit)
+                    if _utf8_bytes({**p0, "ecos_error": err_core}) <= max_err_envelope_bytes:
+                        break
             p0["ecos_error"] = err_core
 
         for card_key in ("repair_card", "action"):
