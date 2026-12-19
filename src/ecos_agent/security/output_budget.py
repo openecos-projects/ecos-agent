@@ -9,10 +9,22 @@ def json_text(value: object) -> str:
 MAX_TOOL_BYTES = 16 * 1024
 BUSINESS_PAYLOAD_BUDGET_BYTES = 5000
 P0_BUDGET_BYTES = 1536
+REPAIR_CARD_BUDGET_BYTES = 512
 P1_BUDGET_BYTES = 1968
 P2_BUDGET_BYTES = 1024
 P3_BUDGET_BYTES = 472
 MAX_NUMERIC_FACTS_BP = 8
+_P0_KEYS = (
+    "code",
+    "occurrence_id",
+    "fingerprint",
+    "request_id",
+    "trace_id",
+    "status",
+    "ecos_error",
+    "repair_card",
+    "action",
+)
 wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
 
 
@@ -63,7 +75,7 @@ def _compact_ecos_error_p0(raw: dict) -> dict:
     return compact
 
 
-def _compact_repair_card_p0(raw: dict) -> dict:
+def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES) -> dict:
     card: dict = {}
     for key in (
         "action_id",
@@ -76,16 +88,37 @@ def _compact_repair_card_p0(raw: dict) -> dict:
         "prefer_fork",
         "target_bp",
     ):
-        if key in raw and raw[key] is not None:
-            card[key] = raw[key]
+        if key not in raw or raw[key] is None:
+            continue
+        val = _clip_utf8(raw[key], 64) if isinstance(raw[key], str) else raw[key]
+        if len(json_text({**card, key: val}).encode("utf-8")) <= max_bytes:
+            card[key] = val
     if isinstance(raw.get("label"), str):
-        card["label"] = _clip_utf8(raw["label"], 128)
+        limit = 128
+        while limit >= 0:
+            clipped = _clip_utf8(raw["label"], limit)
+            if len(json_text({**card, "label": clipped}).encode("utf-8")) <= max_bytes:
+                if clipped:
+                    card["label"] = clipped
+                break
+            limit = (limit // 2) - 1
     if isinstance(raw.get("numeric_facts_bp"), dict):
         bounded: dict[str, int] = {}
         for k, v in raw["numeric_facts_bp"].items():
             if len(bounded) >= MAX_NUMERIC_FACTS_BP:
                 break
-            if isinstance(k, str) and len(k) <= 64 and type(v) is int:
+            if (
+                isinstance(k, str)
+                and len(k) <= 64
+                and len(k.encode("utf-8")) <= 64
+                and type(v) is int
+            ):
+                next_bounded = {**bounded, k: v}
+                if (
+                    len(json_text({**card, "numeric_facts_bp": next_bounded}).encode("utf-8"))
+                    > max_bytes
+                ):
+                    break
                 bounded[k] = v
         if bounded:
             card["numeric_facts_bp"] = bounded
@@ -113,6 +146,16 @@ def _compact_facts_p1(raw: dict, max_bytes: int = P1_BUDGET_BYTES) -> dict:
 def _exceeds_tier_budgets(value: object) -> bool:
     if not isinstance(value, dict):
         return False
+    # P0-10 / ADR-D3: Enforce RepairCard/action <= 512 B AND combined P0 fields <= 1,536 B!
+    if "repair_card" in value and value["repair_card"] is not None:
+        if len(json_text(value["repair_card"]).encode("utf-8")) > REPAIR_CARD_BUDGET_BYTES:
+            return True
+    if "action" in value and value["action"] is not None:
+        if len(json_text(value["action"]).encode("utf-8")) > REPAIR_CARD_BUDGET_BYTES:
+            return True
+    p0_slice = {k: value[k] for k in _P0_KEYS if k in value and value[k] is not None}
+    if p0_slice and len(json_text(p0_slice).encode("utf-8")) > P0_BUDGET_BYTES:
+        return True
     p1_bytes = 0
     if "summary" in value and value["summary"] is not None:
         p1_bytes += len(json_text(value["summary"]).encode("utf-8"))
@@ -221,7 +264,19 @@ class OutputBudgeter:
                 slim = {
                     k: (_clip_utf8(v, 160) if isinstance(v, str) else v)
                     for k, v in item.items()
-                    if k in {"type", "artifact_ref", "section", "metric_key", "observed", "limit", "unit", "rule", "line_start", "line_end"}
+                    if k
+                    in {
+                        "type",
+                        "artifact_ref",
+                        "section",
+                        "metric_key",
+                        "observed",
+                        "limit",
+                        "unit",
+                        "rule",
+                        "line_start",
+                        "line_end",
+                    }
                 }
                 if isinstance(item.get("text"), str):
                     slim["text"] = _clip_utf8(item["text"], 240)
