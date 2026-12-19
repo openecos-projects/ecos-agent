@@ -30,3 +30,16 @@ def backend(tmp_path, monkeypatch):
         return _discover(args)[1]
 
     return registry, run
+
+
+@pytest.fixture
+def crash_envelope():
+    return {
+        "schema_version": 1,
+        "occurrence_id": "err_abcdefgh",
+        "code": "tool.segfault",
+        "category": "tool_crash",
+        "message": "x" * 1024,
+        "retryable": False,
+        "retry_mode": "never",
+    }

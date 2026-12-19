@@ -212,7 +212,9 @@ def test_policy_and_arguments(backend, tmp_path):
 def test_rejects_bad_measurements(backend, change):
     registry, run = backend
     run.return_value = success(measurement(**change))
-    assert "ecc-area-measurement-v1" in call(registry(), error=True)["error"]
+    result = call(registry(), error=True)
+    assert result["code"] == "diagnostic.contract_invalid"
+    assert "ecc-area-measurement-v1" in result["error"]
 
 
 @pytest.mark.parametrize("structured", [True, False])
@@ -228,46 +230,43 @@ def test_older_ecc(backend, structured):
     stderr = json.dumps({"ecos_error": envelope}) if structured else message
     run.return_value = subprocess.CompletedProcess([], 2, "", stderr)
     result = call(registry(), error=True)
-    assert result["code"] == "ECC_AREA_ESTIMATE_UNSUPPORTED"
+    assert result["code"] == "tool.not_available"
     assert "Upgrade ECC" in result["error"]
-    if structured:
-        assert result["ecos_error"] == envelope
+    assert result["ecos_error"]["code"] == "tool.not_available"
+    assert "cli.usage_error" not in json.dumps(result)
     assert not Path(run.call_args.args[0][-2]).exists()
 
 
 def test_timeout_and_other_errors(backend):
     registry, run = backend
     run.side_effect = subprocess.TimeoutExpired([], 90)
-    assert "timed out" in call(registry(), error=True)["error"]
+    assert call(registry(), error=True)["code"] == "resource.wall_timeout"
     assert not Path(run.call_args.args[0][-2]).exists()
     run.side_effect = None
     run.return_value = subprocess.CompletedProcess([], 0, "garbage", "")
     assert "invalid JSON" in call(registry(), error=True)["error"]
     run.return_value = subprocess.CompletedProcess([], 1, "", "missing PDK token=secret-value")
     error = call(registry(), error=True)
-    assert "missing PDK" in error["error"] and "secret-value" not in error["error"]
-    assert "code" not in error
+    assert "missing PDK" not in json.dumps(error) and "secret-value" not in json.dumps(error)
+    assert error["code"] == "operation.compilation_failed"
 
 
-def test_error_envelope_budget(backend):
+def test_error_envelope_budget(backend, crash_envelope):
     registry, run = backend
     payload = {
-        "ecos_error": {
-            "occurrence_id": "err_abcdefgh",
-            "code": "tool.failed",
-            "message": "failure" * 5000,
-        },
+        "ecos_error": crash_envelope,
+        "stderr": "private-value",
         "repair_card": {"action_id": "repair", "numeric_facts_bp": {str(i): i for i in range(100)}},
     }
     run.return_value = subprocess.CompletedProcess([], 2, json.dumps(payload), "")
     result = call(registry(), error=True)
-    assert result["truncated"] and result["ecos_error"]["code"] == "tool.failed"
+    assert result["truncated"] and result["ecos_error"]["code"] == "tool.segfault"
     assert result["ecos_error"]["occurrence_id"] == "err_abcdefgh"
     assert len(result["repair_card"]["numeric_facts_bp"]) == 8
 
 
-@pytest.mark.parametrize("limit", [1024, 16384])
-def test_large_inventory_framed_stdio(backend, limit):
+@pytest.mark.parametrize(("limit", "repeat"), [(1024, 8), (1024, 127), (16384, 200)])
+def test_large_inventory_framed_stdio(backend, limit, repeat):
     registry, run = backend
     rows = [{"master": '晶"\\' * 20, "count": 1, "category": "unknown_cell"}] * 500
     run.return_value = success(
@@ -277,7 +276,7 @@ def test_large_inventory_framed_stdio(backend, limit):
     server.dispatch("initialize", {"protocolVersion": "2025-06-18"})
     request = {
         "jsonrpc": "2.0",
-        "id": '測"' * (200 if limit == 16384 else 8),
+        "id": '測"' * repeat,
         "method": "tools/call",
         "params": {"name": "ecc_area_estimate", "arguments": {}},
     }
@@ -295,6 +294,7 @@ def test_large_inventory_framed_stdio(backend, limit):
     assert OutputBudgeter(limit).fits_wire_budget(text)
     result = json.loads(text)
     assert result["truncated"] and result["status"] == "unresolved_blackbox"
+    assert result["code"] == "UNRESOLVED_MACRO_GEOMETRY"
     assert result["timing"]["staAvailable"] is False
     assert result["timing"]["verifiedFmaxMhz"] is None
     if limit == 16384:
@@ -316,11 +316,11 @@ def test_measurements_require_local_ecc(monkeypatch):
     request.assert_not_called()
 
 
-def test_error_card_is_sanitized_before_serialization(backend):
+def test_error_card_is_sanitized_before_serialization(backend, crash_envelope):
     registry, run = backend
     payload = {
-        "ecos_error": {"code": "cli.usage_error", "message": "token=private-value"},
-        "repair_card": {"numeric_facts_bp": {"ok": 1, "bad": float("inf")}},
+        "ecos_error": {**crash_envelope, "message": "token=private-value"},
+        "repair_card": {"numeric_facts_bp": {"ok": 1, "bad": 2**53}},
     }
     run.return_value = subprocess.CompletedProcess([], 2, "", json.dumps(payload))
     result = call(registry(), "ecc_pdk_inspect", error=True)
@@ -332,5 +332,44 @@ def test_missing_ecc_is_an_availability_error(backend, monkeypatch):
     registry, run = backend
     monkeypatch.setattr("ecos_agent.bootstrap.resolve_ecc_bin", lambda _: ())
     for name in ("ecc_area_estimate", "ecc_pdk_inspect", "ecc_timing_estimate"):
-        assert "ECC CLI unavailable" in call(registry(), name, error=True)["error"]
+        result = call(registry(), name, error=True)
+        assert result["code"] == "tool.not_available" and "ECC CLI unavailable" in result["error"]
     run.assert_not_called()
+
+
+@pytest.mark.parametrize("status", ["failed", "resource_limit"])
+def test_exit_one_keeps_bounded_facts(backend, status):
+    registry, run = backend
+    data = measurement(
+        status=status,
+        mappedStdCellCount=True,
+        resourceUsage={"wallTimeSec": 30, "peakRssBytes": 2048, "stdout": "private-log"},
+        warnings=["check mapping", "private-log", "stack trace"],
+        error="private-log",
+    )
+    run.return_value = subprocess.CompletedProcess([], 1, json.dumps(data), "private-log")
+    result = call(registry(), error=True)
+    assert result["code"] == result["ecos_error"]["code"] == "operation.compilation_failed"
+    assert result["status"] == status
+    assert result["mappedStdCellAreaUm2"] == 72 and "mappedStdCellCount" not in result
+    assert result["resourceUsage"] == {"wallTimeSec": 30, "peakRssBytes": 2048}
+    assert result["warnings"] == ["check mapping"]
+    assert "private-log" not in json.dumps(result) and "oom" not in json.dumps(result)
+
+
+def test_success_projects_nested_fields(backend):
+    registry, run = backend
+    run.return_value = success(
+        measurement(
+            provenance={"libraryDigest": "abc", "raw": {"stderr": "private-log"}},
+            breakdown={"combCount": 20, "seqCount": {"stack": "private-log"}},
+            macroInventory=[{"master": "SRAM", "stderr": "private-log"}],
+            warnings=["check mapping", "private-log"],
+        )
+    )
+    result = call(registry())
+    assert result["macroInventory"] == [{"master": "SRAM"}]
+    assert result["breakdown"] == {"combCount": 20}
+    assert result["provenance"] == {"libraryDigest": "abc"}
+    assert result["warnings"] == ["check mapping"]
+    assert "private-log" not in json.dumps(result)

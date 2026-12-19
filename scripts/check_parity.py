@@ -1,4 +1,4 @@
-"""Compare live stdio discovery and exported policies with a Phase 0 snapshot."""
+"""Compare live stdio discovery and policies with the published or a frozen contract."""
 
 import argparse
 import hashlib
@@ -22,6 +22,8 @@ def verify(baseline: Path) -> None:
     raw = subprocess.check_output([cli, "contract", "export"])
     assert hashlib.sha256(raw).hexdigest() == digest
     assert raw == Path("contracts/mcp_contract.v1.json").read_bytes()
+    routing = Path("contracts/diagnostic-playbook-routing.v1.json")
+    assert routing.read_bytes() == (Path("src/ecos_agent") / routing).read_bytes()
     published = json.loads(raw)
     for key in ("sourceEccCommit", "optionalTools"):
         assert published[key] == frozen[key], key
@@ -117,5 +119,7 @@ def verify(baseline: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("baseline", type=Path)
+    parser.add_argument(
+        "baseline", type=Path, nargs="?", default=Path("contracts/mcp_contract.v1.json")
+    )
     verify(parser.parse_args().baseline)

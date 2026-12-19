@@ -8,9 +8,10 @@ from ecos_agent.contracts.validation import validate_object
 from ecos_agent.core.errors import StructuredToolError, ToolError, ValidationError
 from ecos_agent.core.models import Arguments, PolicyTier, PromptSpec, ResourceSpec
 from ecos_agent.protocol.jsonrpc import RpcError
-from ecos_agent.security.output_budget import OutputBudgeter, json_text, wire_request_id
+from ecos_agent.security.output_budget import OutputBudgeter
 from ecos_agent.security.policy import authorize
 from ecos_agent.security.redaction import redact
+from ecos_agent.security.wire_envelope import WireAllowance, WireBudgetExceeded, tool_result
 
 ToolHandler = Callable[[Arguments], object]
 
@@ -36,10 +37,10 @@ class Registry:
         self.budget = budget
 
     def call(self, name: str, args: Arguments) -> dict[str, object]:
+        if not WireAllowance.for_tool(self.budget.max_bytes).admits_call():
+            raise RpcError(-32600, "Request ID exceeds tool budget", "mcp.request_id_too_large")
         if name not in self.tools:
             raise RpcError(-32602, "Unknown tool")
-        if len(json_text(wire_request_id.get()).encode()) > self.budget.max_bytes - 384:
-            raise RpcError(-32600, "Request ID exceeds tool budget")
         spec, handler = self.tools[name]
         try:
             validate_object("", args, spec.input_schema)
@@ -49,21 +50,25 @@ class Registry:
             authorize(spec.name, spec.policy_for(args), self.policy)
             result = handler(args)
         except StructuredToolError as exc:
-            try:
-                return self._content(exc.payload, is_error=True)
-            except (ValueError, RecursionError):
-                return self._content(
-                    {"error": "Invalid or oversized error envelope"}, is_error=True
-                )
+            return self._content(exc.payload, is_error=True)
         except (ToolError, OSError, ValueError) as exc:
             return self._content({"error": str(exc)}, is_error=True)
         return self._content(result)
 
     def _content(self, value: object, *, is_error: bool = False) -> dict[str, object]:
-        return {
-            "content": [{"type": "text", "text": self.budget.encode(redact(value))}],
-            "isError": is_error,
-        }
+        try:
+            text = self.budget.encode(redact(value), is_error=is_error)
+        except WireBudgetExceeded:
+            raise RpcError(
+                -32603, "Tool result exceeds wire budget", "mcp.wire_budget_exceeded"
+            ) from None
+        except (ValueError, TypeError, RecursionError):
+            text = self.budget.encode(
+                {"code": "diagnostic.contract_invalid", "error": "Invalid tool response"},
+                is_error=True,
+            )
+            is_error = True
+        return tool_result(text, is_error)
 
     def read(self, uri: str) -> dict[str, object]:
         if uri not in self.resources:

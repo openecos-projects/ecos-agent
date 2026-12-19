@@ -206,16 +206,33 @@ def test_incomplete(backend, status, field, row):
         assert result["code"] == "UNRESOLVED_MACRO_GEOMETRY"
 
 
-@pytest.mark.parametrize(
-    "status", ["no_constrained_paths", "sta_failed", "resource_limit", "failed"]
-)
-def test_no_measurement(backend, status):
+def test_no_constrained_paths(backend):
     registry, run = backend
     run.return_value = success(
-        measurement(status=status, postSynthSta=None, criticalPaths=[], areaMeasurement=None)
+        measurement(
+            status="no_constrained_paths", postSynthSta=None, criticalPaths=[], areaMeasurement=None
+        )
     )
     result = call(registry())
+    assert result["status"] == "no_constrained_paths" and result["postSynthSta"] is None
+
+
+@pytest.mark.parametrize("status", ["sta_failed", "resource_limit", "failed"])
+def test_measurement_failure(backend, status):
+    registry, run = backend
+    data = measurement(
+        status=status,
+        postSynthSta=None,
+        criticalPaths=[],
+        warnings=["check mapping", "private-log"],
+    )
+    data["areaMeasurement"]["stdout"] = "private-log"
+    run.return_value = subprocess.CompletedProcess([], 1, json.dumps(data), "private-log")
+    result = call(registry(), error=True)
     assert result["status"] == status and result["postSynthSta"] is None
+    assert result["areaSummary"]["mappedStdCellCount"] == 20
+    assert result["code"] == result["ecos_error"]["code"] == "operation.compilation_failed"
+    assert result["warnings"] == ["check mapping"] and "private-log" not in json.dumps(result)
 
 
 def test_arguments_and_policy(backend, tmp_path):
@@ -295,7 +312,9 @@ def test_aliases_and_path_count(backend):
 def test_invalid(backend, change):
     registry, run = backend
     run.return_value = success(measurement(**change))
-    assert "ecc-timing-measurement-v1" in call(registry(), error=True)["error"]
+    result = call(registry(), error=True)
+    assert result["code"] == "diagnostic.contract_invalid"
+    assert "ecc-timing-measurement-v1" in result["error"]
 
 
 @pytest.mark.parametrize("structured", [False, True])
@@ -311,36 +330,33 @@ def test_older_ecc(backend, structured):
     stderr = json.dumps({"ecos_error": envelope}) if structured else msg
     run.return_value = subprocess.CompletedProcess([], 2, "", stderr)
     result = call(registry(), error=True)
-    assert result["code"] == "ECC_TIMING_ESTIMATE_UNSUPPORTED" and "Upgrade ECC" in result["error"]
-    if structured:
-        assert result["ecos_error"] == envelope
+    assert result["code"] == "tool.not_available" and "Upgrade ECC" in result["error"]
+    assert result["ecos_error"]["code"] == "tool.not_available"
+    assert "cli.usage_error" not in json.dumps(result)
     assert not Path(run.call_args.args[0][-2]).exists()
 
 
-def test_error_paths(backend):
+def test_error_paths(backend, crash_envelope):
     registry, run = backend
     run.side_effect = subprocess.TimeoutExpired([], 90)
-    assert "timed out" in call(registry(), error=True)["error"]
+    assert call(registry(), error=True)["code"] == "resource.wall_timeout"
     assert not Path(run.call_args.args[0][-2]).exists()
     run.side_effect = None
     payload = {
-        "ecos_error": {
-            "code": "tool.failed",
-            "message": "token=private-value " + "x" * 20000,
-            "occurrence_id": "err_abcdefgh",
-        },
-        "repair_card": {"numeric_facts_bp": {str(i): i for i in range(50)}},
+        "ecos_error": crash_envelope,
+        "stderr": "private-value",
+        "repair_card": {"numeric_facts_bp": {str(i): i for i in range(100)}},
     }
     run.return_value = subprocess.CompletedProcess([], 2, json.dumps(payload), "")
     result = call(registry(), error=True)
     assert result["truncated"] and "private-value" not in json.dumps(result)
-    assert result["ecos_error"]["code"] == "tool.failed"
+    assert result["ecos_error"]["code"] == "tool.segfault"
     assert result["ecos_error"]["occurrence_id"] == "err_abcdefgh"
     assert len(result["repair_card"]["numeric_facts_bp"]) == 8
 
 
-@pytest.mark.parametrize("limit", [1024, 16384])
-def test_wire_budget(backend, limit):
+@pytest.mark.parametrize(("limit", "repeat"), [(1024, 8), (1024, 127), (16384, 200)])
+def test_wire_budget(backend, limit, repeat):
     registry, run = backend
     data = measurement(warnings=["x" * 50000])
     long_name = '晶"\\' * 1000
@@ -352,7 +368,7 @@ def test_wire_budget(backend, limit):
     server.dispatch("initialize", {"protocolVersion": "2025-06-18"})
     request = {
         "jsonrpc": "2.0",
-        "id": '測"' * (200 if limit == 16384 else 8),
+        "id": '測"' * repeat,
         "method": "tools/call",
         "params": {"name": _NAME, "arguments": {"top_paths": 10}},
     }

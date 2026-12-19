@@ -282,14 +282,7 @@ def failure_record(row: Arguments) -> Arguments:
         if preserved_key in raw and raw[preserved_key] is not None:
             out[preserved_key] = raw[preserved_key]
     # P1-N19: Route every canonical diagnostic through the controlled Playbook / A0 crash circuit breaker.
-    decision = route_diagnostic(out)
-    out["routing"] = {
-        "playbook": decision.playbook_slug,
-        "max_auto_tier": decision.max_auto_tier,
-        "automatic_allowed": decision.automatic_allowed,
-        "halt_reason": decision.halt_reason,
-        "escalation_mode": decision.escalation_mode,
-    }
+    out["routing"] = route_diagnostic(out).as_dict()
     return out
 
 

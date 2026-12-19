@@ -26,6 +26,7 @@ _P0_KEYS = (
     "trace_id",
     "status",
     "ecos_error",
+    "routing",
     "repair_card",
     "action",
 )
@@ -122,18 +123,10 @@ def _clip_utf8(value: str, max_bytes: int) -> str:
 
 
 def _clip_canonical_code(raw: object, max_bytes: int = 96) -> str:
-    if not isinstance(raw, str):
-        return "engine.unknown_error"
-    if (
-        _is_valid_utf8_str(raw)
-        and len(raw.encode("utf-8")) <= max_bytes
-        and _CANONICAL_CODE_RE.match(raw)
-    ):
+    # Truncating a code can accidentally create a different diagnostic identity.
+    if isinstance(raw, str) and len(raw) <= max_bytes and _CANONICAL_CODE_RE.fullmatch(raw):
         return raw
-    clipped = _clip_utf8(raw, max_bytes).rstrip(".")
-    if _CANONICAL_CODE_RE.match(clipped):
-        return clipped
-    return "diagnostic.code_truncated"
+    return "diagnostic.contract_invalid"
 
 
 def _normalize_err_occurrence_id(raw: object) -> str:
@@ -162,7 +155,7 @@ def _compact_ecos_error_core_p0(raw: dict, max_message_bytes: int = 160) -> dict
         if isinstance(raw.get("message"), str) and raw["message"]
         else "Error payload compacted."
     )
-    message = _clip_utf8(raw_msg, max(16, max_message_bytes)) or "Error"
+    message = _clip_utf8(raw_msg, max(1, max_message_bytes)) or "Error"
     compact: dict = {
         "schema_version": 1,
         "occurrence_id": _normalize_err_occurrence_id(raw.get("occurrence_id")),

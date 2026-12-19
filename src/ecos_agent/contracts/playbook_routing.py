@@ -27,6 +27,18 @@ class DiagnosticRouteDecision:
     halt_reason: str | None = None
     escalation_mode: str | None = None
 
+    def as_dict(self) -> dict[str, Any]:
+        routing = {
+            "playbook": self.playbook_slug,
+            "max_auto_tier": self.max_auto_tier,
+            "automatic_allowed": self.automatic_allowed,
+            "halt_reason": self.halt_reason,
+            "escalation_mode": self.escalation_mode,
+        }
+        if self.halt_reason:
+            routing["max_retries"] = 0
+        return routing
+
 
 def load_routing_table(path: Path | None = None) -> dict[str, Any]:
     """Load the diagnostic playbook routing table from an explicit path, bundled package data, or repo fallback."""
@@ -54,7 +66,7 @@ def route_diagnostic(
     category = str(record.get("category") or "")
     raw_producer = record.get("producer")
     producer: Mapping[str, Any] = raw_producer if isinstance(raw_producer, Mapping) else {}
-    rule_maturity = str(producer.get("rule_maturity") or "canonical")
+    rule_maturity = producer.get("rule_maturity")
 
     # Deterministic tool crashes ALWAYS trip the 0-retry circuit breaker (`stopped_tool_defect`).
     if category == "tool_crash" or code in {
@@ -100,14 +112,16 @@ def route_diagnostic(
             automatic_allowed=False,
         )
 
-    is_experimental = rule_maturity == "experimental"
     max_tier = str(entry.get("max_auto_tier") or "A1")
     halt_reason = entry.get("halt_reason")
-    auto_ok = (not is_experimental) and (halt_reason is None) and max_tier in {"A2", "A3"}
+    # A summary alone does not establish the producer's rule maturity.
+    if rule_maturity != "canonical" and max_tier in {"A2", "A3"}:
+        max_tier = "A1"
+    auto_ok = halt_reason is None and max_tier in {"A2", "A3"}
     return DiagnosticRouteDecision(
         code=code,
         playbook_slug=entry.get("playbook"),
-        max_auto_tier="A1" if is_experimental else max_tier,
+        max_auto_tier=max_tier,
         automatic_allowed=auto_ok,
         halt_reason=str(halt_reason) if halt_reason else None,
         escalation_mode=str(entry["escalation_mode"]) if entry.get("escalation_mode") else None,

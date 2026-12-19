@@ -10,6 +10,7 @@ from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.adapters.ecc_backend.area import area_estimate, pdk_inspect
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.configure import project_configure
+from ecos_agent.adapters.ecc_backend.measurement_errors import invalid_input
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
 from ecos_agent.adapters.ecc_backend.read import LocalRead
 from ecos_agent.adapters.ecc_backend.sweep import LocalSweep
@@ -108,6 +109,12 @@ def _discover(
         writer = LocalMutate(reader, policy)
         sweep = LocalSweep(writer)
 
+        def measurement_project(arguments: Arguments):
+            try:
+                return reader.project(arguments)
+            except (ValueError, OSError):
+                raise invalid_input("Invalid or unreadable measurement project") from None
+
         def local_capabilities(_args: Arguments) -> object:
             if budget.fits_wire_budget(json_text(capabilities)):
                 return capabilities
@@ -157,11 +164,11 @@ def _discover(
             ),
             "ecc_tune_session": sessions.call,
             "ecc_area_estimate": lambda a: area_estimate(
-                reader.project(a), reader.runner, a, budget
+                measurement_project(a), reader.runner, a, budget
             ),
             "ecc_pdk_inspect": lambda a: pdk_inspect(reader.runner, a, budget),
             "ecc_timing_estimate": lambda a: timing_estimate(
-                reader.project(a), reader.runner, a, budget
+                measurement_project(a), reader.runner, a, budget
             ),
         }
         if binary := optional["ecc_fe"]:

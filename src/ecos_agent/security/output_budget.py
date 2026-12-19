@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import json
-from contextvars import ContextVar
-
 from ecos_agent.security.budget_compaction import (
-    _P0_SCALAR_CAPS,
     BUSINESS_PAYLOAD_BUDGET_BYTES,
     MAX_NUMERIC_FACTS_BP,
     MAX_TOOL_BYTES,
@@ -15,20 +11,16 @@ from ecos_agent.security.budget_compaction import (
     P2_BUDGET_BYTES,
     P3_BUDGET_BYTES,
     REPAIR_CARD_BUDGET_BYTES,
-    _clip_canonical_code,
     _clip_utf8,
-    _compact_diagnostic_summary_p0,
-    _compact_ecos_error_core_p0,
     _compact_facts_p1,
-    _compact_repair_card_p0,
     _exceeds_tier_budgets,
     _is_valid_utf8_str,
     _normalize_remediation_payload,
     _safe_json_bytes,
     _strip_surrogates,
-    _utf8_bytes,
     json_text,
 )
+from ecos_agent.security.wire_envelope import WireAllowance, compact_p0, wire_request_id
 
 __all__ = [
     "BUSINESS_PAYLOAD_BUDGET_BYTES",
@@ -43,8 +35,6 @@ __all__ = [
     "json_text",
     "wire_request_id",
 ]
-
-wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
 
 
 _CYCLE = object()
@@ -150,27 +140,14 @@ class OutputBudgeter:
             raise ValueError("max_bytes must be at least 1024")
         self.max_bytes = min(max_bytes, MAX_TOOL_BYTES)
 
-    def fits_wire_budget(self, text: str, structured: object | None = None) -> bool:
-        if len(text.encode("utf-8")) > min(BUSINESS_PAYLOAD_BUDGET_BYTES, self.max_bytes):
-            return False
-        if structured is None:
-            try:
-                parsed = json.loads(text)
-                if isinstance(parsed, dict):
-                    structured = parsed
-            except Exception:
-                structured = None
-        result: dict[str, object] = {"content": [{"type": "text", "text": text}], "isError": False}
-        if isinstance(structured, dict):
-            result["structuredContent"] = structured
-        response = {
-            "jsonrpc": "2.0",
-            "id": wire_request_id.get(),
-            "result": result,
-        }
-        return len(json_text(response).encode("utf-8")) + 25 <= self.max_bytes  # stdio framing
+    def fits_wire_budget(
+        self, text: str, structured: object | None = None, *, is_error: bool = False
+    ) -> bool:
+        # Keep the optional argument for callers with pre-parsed JSON. Only text goes on the wire.
+        return WireAllowance.for_tool(self.max_bytes, is_error).fits(text)
 
-    def encode(self, value: object) -> str:
+    def encode(self, value: object, *, is_error: bool = False) -> str:
+        wire = WireAllowance.for_tool(self.max_bytes, is_error)
         # R10-12: Measure raw serializable payload bytes BEFORE remediation sanitization so
         # `original_bytes` accurately reflects valid-JSON oversized inputs, while non-JSON
         # remediation values (e.g. 1e400, 10**5000) never raise prior to sanitization.
@@ -187,107 +164,26 @@ class OutputBudgeter:
         if (
             not _exceeds_tier_budgets(sanitized_input)
             and not _exceeds_tier_budgets(normalized)
-            and self.fits_wire_budget(
-                serialized, normalized if isinstance(normalized, dict) else None
-            )
+            and wire.fits(serialized)
         ):
             return serialized
 
-        # P0-10 / ADR-D3 / R6-09: Allocate mandatory P0 fields FIRST strictly <= P0_BUDGET_BYTES.
         raw_src = sanitized_input if isinstance(sanitized_input, dict) else {}
         src = normalized if isinstance(normalized, dict) else {}
-        p0: dict = {
-            "truncated": True,
-            "original_bytes": raw_bytes if raw_bytes is not None else normalized_bytes,
-            "max_bytes": self.max_bytes,
-        }
-
-        has_remediation = isinstance(src.get("repair_card"), dict) or isinstance(
-            src.get("action"), dict
+        p0 = compact_p0(
+            src,
+            raw_src,
+            wire,
+            raw_bytes if raw_bytes is not None else normalized_bytes,
+            self.max_bytes,
         )
-        max_err_envelope_bytes = P0_BUDGET_BYTES - (256 if has_remediation else 0)
-        if isinstance(src.get("ecos_error"), dict):
-            err_core = _compact_ecos_error_core_p0(src["ecos_error"], 160)
-            if _utf8_bytes({**p0, "ecos_error": err_core}) > max_err_envelope_bytes:
-                base_err = {
-                    k: v for k, v in err_core.items() if k not in {"request_id", "trace_id"}
-                }
-                for msg_limit in (120, 64, 32, 16, 8):
-                    err_core = _compact_ecos_error_core_p0(base_err, msg_limit)
-                    if _utf8_bytes({**p0, "ecos_error": err_core}) <= max_err_envelope_bytes:
-                        break
-            p0["ecos_error"] = err_core
-
-        # R11-09: Pass pre-count-capped raw card into byte-aware compaction so smaller fitting
-        # facts after oversized keys are retained up to MAX_NUMERIC_FACTS_BP and <= 512 B.
-        for card_key in ("repair_card", "action"):
-            raw_card = (
-                raw_src[card_key] if isinstance(raw_src.get(card_key), dict) else src.get(card_key)
-            )
-            if not isinstance(raw_card, dict):
-                continue
-            overhead = len(f',"{card_key}":'.encode("utf-8"))
-            rem = min(
-                REPAIR_CARD_BUDGET_BYTES, max(0, P0_BUDGET_BYTES - _utf8_bytes(p0) - overhead)
-            )
-            if rem >= 2:
-                compact_card = _compact_repair_card_p0(raw_card, rem)
-                if _utf8_bytes({**p0, card_key: compact_card}) <= P0_BUDGET_BYTES:
-                    p0[card_key] = compact_card
-
-        for key in ("code", "occurrence_id", "fingerprint", "request_id", "trace_id", "status"):
-            if key not in src or src[key] is None:
-                continue
-            raw_val = src[key]
-            if isinstance(raw_val, str):
-                clipped_val: object = (
-                    _clip_canonical_code(raw_val, _P0_SCALAR_CAPS[key])
-                    if key == "code"
-                    else _clip_utf8(raw_val, _P0_SCALAR_CAPS[key])
-                )
-            elif isinstance(raw_val, (int, float, bool)):
-                clipped_val = raw_val
-            else:
-                continue
-            cand = {**p0, key: clipped_val}
-            if _utf8_bytes(cand) <= P0_BUDGET_BYTES:
-                p0[key] = clipped_val
-
-        if (
-            isinstance(src.get("ecos_error"), dict)
-            and isinstance(src["ecos_error"].get("diagnostic"), dict)
-            and isinstance(p0.get("ecos_error"), dict)
-        ):
-            rem_diag = P0_BUDGET_BYTES - _utf8_bytes(p0)
-            if rem_diag > 160:
-                diag_cand = _compact_diagnostic_summary_p0(
-                    src["ecos_error"]["diagnostic"],
-                    min(200, max(16, rem_diag - 260)),
-                )
-                next_err = {**p0["ecos_error"], "diagnostic": diag_cand}
-                if _utf8_bytes({**p0, "ecos_error": next_err}) <= P0_BUDGET_BYTES:
-                    p0["ecos_error"] = next_err
-                else:
-                    tight_diag = _compact_diagnostic_summary_p0(src["ecos_error"]["diagnostic"], 16)
-                    tight_err = {**p0["ecos_error"], "diagnostic": tight_diag}
-                    if _utf8_bytes({**p0, "ecos_error": tight_err}) <= P0_BUDGET_BYTES:
-                        p0["ecos_error"] = tight_err
-
-        hint = "Structured payload trimmed to fit MCP wire budget."
-        if _utf8_bytes({**p0, "hint": hint}) <= P0_BUDGET_BYTES:
-            p0["hint"] = hint
-        if _utf8_bytes(p0) > P0_BUDGET_BYTES:
-            raise ValueError("P0 compacted diagnostic envelope exceeded P0_BUDGET_BYTES")
-
-        if not self.fits_wire_budget(json_text(p0)):
-            raise ValueError("Output budget too small for mandatory P0 diagnostic envelope")
 
         p1_used = 0
         if isinstance(src.get("summary"), str):
             clipped = _clip_utf8(src["summary"], 240)
             s_bytes = len(json_text(clipped).encode("utf-8"))
             cand = {**p0, "summary": clipped}
-            if p1_used + s_bytes <= P1_BUDGET_BYTES and self.fits_wire_budget(json_text(cand)):
+            if p1_used + s_bytes <= P1_BUDGET_BYTES and wire.fits(json_text(cand)):
                 p0["summary"] = clipped
                 p1_used += s_bytes
         if isinstance(src.get("facts"), dict):
@@ -295,7 +191,7 @@ class OutputBudgeter:
             f_bytes = len(json_text(compact_facts).encode("utf-8"))
             if compact_facts and p1_used + f_bytes <= P1_BUDGET_BYTES:
                 cand = {**p0, "facts": compact_facts}
-                if self.fits_wire_budget(json_text(cand)):
+                if wire.fits(json_text(cand)):
                     p0["facts"] = compact_facts
                     p1_used += f_bytes
 
@@ -332,14 +228,14 @@ class OutputBudgeter:
             if compact_ev:
                 ev_bytes = len(json_text(compact_ev).encode("utf-8"))
                 cand = {**p0, "evidence": compact_ev}
-                if p2_used + ev_bytes <= P2_BUDGET_BYTES and self.fits_wire_budget(json_text(cand)):
+                if p2_used + ev_bytes <= P2_BUDGET_BYTES and wire.fits(json_text(cand)):
                     p0["evidence"] = compact_ev
                     p2_used += ev_bytes
         if isinstance(src.get("repro_ref"), dict):
             repro_bytes = len(json_text(src["repro_ref"]).encode("utf-8"))
             if repro_bytes <= 512 and p2_used + repro_bytes <= P2_BUDGET_BYTES:
                 cand = {**p0, "repro_ref": src["repro_ref"]}
-                if self.fits_wire_budget(json_text(cand)):
+                if wire.fits(json_text(cand)):
                     p0["repro_ref"] = src["repro_ref"]
 
         return json_text(p0)

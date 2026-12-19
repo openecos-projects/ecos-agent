@@ -75,7 +75,13 @@ pass `{"topModule":"counter","clockPort":"clk","frequencyMhz":100}` or
 `{"topModule":"alu","noClock":true}`. ECC writes into a private temporary
 directory that the agent removes after the call. The timeout is 90 seconds
 for synthesis and 30 seconds for PDK inspection. If the tool reports
-`ECC_AREA_ESTIMATE_UNSUPPORTED`, upgrade ECC or set `--ecc-bin`.
+`tool.not_available`, upgrade ECC or set `--ecc-bin`.
+
+Area and timing synthesis failures return an MCP error with a canonical code,
+a bounded operational error envelope and a routing decision. The measurement
+status distinguishes failed synthesis, an STA failure and an unspecified
+resource limit. A resource limit alone does not confirm an out-of-memory kill.
+A tool crash requires manual escalation with zero automatic retries.
 
 Use `status` to interpret the `ecc_area_estimate` Stage A measurement. ABC delay is a mapping
 proxy. Timing always reports `staAvailable=false` and `verifiedFmaxMhz=null`.
@@ -98,7 +104,7 @@ Pass `sdc` as a project-relative path to a trusted constraints file. The agent
 copies the file into the private temporary directory. ECC prioritizes user
 constraints, then explicit clock settings, then inference. Check `sdcSource`
 and `sdcSummary` before comparing results. If ECC reports
-`ECC_TIMING_ESTIMATE_UNSUPPORTED`, upgrade ECC or select it with `--ecc-bin`.
+`tool.not_available`, upgrade ECC or select it with `--ecc-bin`.
 
 Inspect `postSynthSta.pathGroups`, `criticalPaths` and `areaSummary` together.
 The `post_synthesis` corner uses `zero_wireload`. Only the full flow can verify

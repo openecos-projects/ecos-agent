@@ -31,7 +31,7 @@ def test_real_ecc_timing(tmp_path):
     assert list(tmp_path.iterdir()) == [rtl]
     result = json.loads(text)
     if reply["isError"]:
-        assert result.get("code") == "ECC_TIMING_ESTIMATE_UNSUPPORTED", text
+        assert result.get("code") == "tool.not_available", text
         assert subprocess.run([binary, "timing-estimate", "--help"], timeout=15).returncode != 0
         return
     assert result["status"] == "complete"

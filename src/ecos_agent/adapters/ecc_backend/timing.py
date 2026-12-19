@@ -6,28 +6,34 @@ from tempfile import TemporaryDirectory
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.measurement import (
-    AREA_METRICS,
     fits,
     nonnegative,
     run_measurement,
     synthesis_options,
 )
+from ecos_agent.adapters.ecc_backend.measurement_errors import (
+    AREA_FAILURES,
+    AREA_METRICS,
+    AREA_SCHEMA,
+    TIMING_SCHEMA,
+    invalid_document,
+    invalid_input,
+    measurement_error,
+    warnings_for_output,
+)
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import read_bytes
 from ecos_agent.runtime.project import LocalProject
+from ecos_agent.security.error_envelope import safe_text
 from ecos_agent.security.output_budget import OutputBudgeter
 from ecos_agent.security.path_guard import PathGuard
 
-_SCHEMA = "ecc-timing-measurement-v1"
 _STATUSES = (
     "complete",
     "unmapped_memory",
     "unresolved_blackbox",
     "no_constrained_paths",
-    "sta_failed",
-    "failed",
-    "resource_limit",
 )
 _GROUPS = ("reg2reg", "in2reg", "reg2out", "in2out")
 _CORNER = {
@@ -51,7 +57,7 @@ def timing_estimate(
     for key, alias in _ALIASES.items():
         if key in args:
             if alias in args:
-                raise ToolError(f"Supply only one of {key} and {alias}")
+                raise invalid_input(f"Supply only one of {key} and {alias}")
             args[alias] = args.pop(key)
     profile = args.get("profile", "fast-timing-v1")
     limit = args.get("topPaths", 5)
@@ -60,10 +66,14 @@ def timing_estimate(
         if "sdc" in args:
             source = Path(args["sdc"])
             if source.is_absolute():
-                raise ToolError("sdc must be project-relative")
+                raise invalid_input("sdc must be project-relative")
             # Snapshot the guarded file so ECC cannot reopen a swapped project symlink.
             snapshot = Path(output) / "constraints.sdc"
-            snapshot.write_bytes(read_bytes(PathGuard(project.path).resolve_unlinked(source)))
+            try:
+                constraints = read_bytes(PathGuard(project.path).resolve_unlinked(source))
+            except (ToolError, OSError):
+                raise invalid_input("Invalid or unreadable project-relative sdc") from None
+            snapshot.write_bytes(constraints)
             options.extend(("--sdc", str(snapshot)))
         data = run_measurement(
             runner,
@@ -83,7 +93,7 @@ def timing_estimate(
 
 def _require(condition: bool, field: str) -> None:
     if not condition:
-        raise ToolError(f"Invalid {_SCHEMA} {field}")
+        raise invalid_document(f"Invalid {TIMING_SCHEMA} {field}")
 
 
 def _numbers(data: Arguments, *keys: str) -> Arguments:
@@ -111,7 +121,7 @@ def _strings(data: Arguments, *keys: str) -> Arguments:
     for key in keys:
         if key in data:
             _require(isinstance(data[key], str), key)
-            result[key] = data[key]
+            result[key] = safe_text(data[key], 256)
     return result
 
 
@@ -172,8 +182,12 @@ def _path(row: Arguments) -> Arguments:
 
 
 def _area(area: Arguments) -> Arguments:
-    _require(area.get("schemaVersion") == "ecc-area-measurement-v1", "areaMeasurement")
-    _require(area.get("status") in (*_STATUSES, "partial"), "area status")
+    _require(area.get("schemaVersion") == AREA_SCHEMA, "areaMeasurement")
+    _require(
+        area.get("status")
+        in ("complete", "unmapped_memory", "unresolved_blackbox", "partial", *AREA_FAILURES),
+        "area status",
+    )
     summary = {"status": area["status"], **_numbers(area, *AREA_METRICS)}
     for key in AREA_METRICS:
         if key in summary:
@@ -201,7 +215,7 @@ def _area(area: Arguments) -> Arguments:
 def _measurement(data: Arguments, profile: str, limit: int, budget: OutputBudgeter) -> Arguments:
     status = data.get("status")
     _require(
-        data.get("schemaVersion") == _SCHEMA
+        data.get("schemaVersion") == TIMING_SCHEMA
         and data.get("profileId") == profile
         and status in _STATUSES
         and "postSynthSta" in data
@@ -221,7 +235,7 @@ def _measurement(data: Arguments, profile: str, limit: int, budget: OutputBudget
     area = data.get("areaMeasurement")
     _require(isinstance(area, dict) or (area is None and status != "complete"), "areaMeasurement")
     result: Arguments = {
-        "schemaVersion": _SCHEMA,
+        "schemaVersion": TIMING_SCHEMA,
         "profileId": profile,
         "status": status,
         "postSynthSta": _sta(sta) if sta is not None else None,
@@ -238,17 +252,17 @@ def _measurement(data: Arguments, profile: str, limit: int, budget: OutputBudget
         for key in ("clockPort", "sdcDigest"):
             if key in sdc:
                 _require(sdc[key] is None or isinstance(sdc[key], str), key)
-                summary[key] = sdc[key]
+                summary[key] = safe_text(sdc[key], 256) if sdc[key] is not None else None
         if "isVirtualClock" in sdc:
             _require(type(sdc["isVirtualClock"]) is bool, "isVirtualClock")
             summary["isVirtualClock"] = sdc["isVirtualClock"]
         result["sdcSummary"] = summary
     warnings = data.get("warnings", [])
     _require(isinstance(warnings, list) and all(isinstance(w, str) for w in warnings), "warnings")
-    result["warnings"] = warnings[:3]
+    result["warnings"] = warnings_for_output(warnings)
     if (
         len(paths) > limit
-        or len(warnings) > 3
+        or len(warnings) > len(result["warnings"])
         or any(len(row.get("topCells", [])) > 3 for row in paths[:limit])
         or (sta is not None and len(sta.get("pathGroups", [])) > 4)
         or (
@@ -269,29 +283,35 @@ def _compact(result: Arguments, budget: OutputBudgeter) -> Arguments:
         "criticalPaths": [],
         "truncated": True,
     }
+    if "code" in result:
+        compact["code"] = result["code"]
     if not fits(compact, budget):
-        raise ToolError("Timing summary exceeds the response budget")
+        raise measurement_error("mcp.wire_budget_exceeded")
     if sta:
         keys = ("setupWnsNs", "postSynthFmaxMhz", "clockPeriodNs", "targetFrequencyMhz")
         reduced = {**_CORNER, **{k: sta[k] for k in keys if k in sta}}
-        for candidate in (sta, reduced):
+        for candidate in (sta, reduced, {**_CORNER, "setupWnsNs": sta["setupWnsNs"]}):
             if fits({**compact, "postSynthSta": candidate}, budget):
                 compact["postSynthSta"] = candidate
                 break
-    for key in ("code", "schemaVersion", "profileId", "sdcSource", "areaSummary"):
+    for key in ("schemaVersion", "profileId", "sdcSource", "areaSummary"):
         if key in result and fits({**compact, key: result[key]}, budget):
             compact[key] = result[key]
     if "areaSummary" not in compact and (area := result["areaSummary"]):
         summary = {k: area[k] for k in ("status", *AREA_METRICS, "inventoryCounts") if k in area}
         if fits({**compact, "areaSummary": summary}, budget):
             compact["areaSummary"] = summary
+    # Reserve one summary per path before expanding any long endpoint names.
+    paths = compact["criticalPaths"]
     for path in result["criticalPaths"]:
-        row = {k: v for k, v in path.items() if k != "topCells"}
-        if not fits({**compact, "criticalPaths": [*compact["criticalPaths"], row]}, budget):
-            row = {k: row[k] for k in ("rank", "pathGroup", "slackNs", "logicLevels") if k in row}
-            if not fits({**compact, "criticalPaths": [*compact["criticalPaths"], row]}, budget):
-                break
-        compact["criticalPaths"].append(row)
+        row = {k: path[k] for k in ("rank", "pathGroup", "slackNs", "logicLevels") if k in path}
+        if not fits({**compact, "criticalPaths": [*paths, row]}, budget):
+            break
+        paths.append(row)
+    for i, row in enumerate(paths):
+        paths[i] = {k: v for k, v in result["criticalPaths"][i].items() if k != "topCells"}
+        if not fits(compact, budget):
+            paths[i] = row
     for key in ("warnings", "sdcSummary", "topModule", "synthesisStrategy", "inputDigest"):
         if key in result and fits({**compact, key: result[key]}, budget):
             compact[key] = result[key]
