@@ -231,6 +231,7 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
             limit = (limit // 2) - 1
     if isinstance(raw.get("numeric_facts_bp"), dict):
         bounded: dict[str, int] = {}
+        max_safe_int = 9_007_199_254_740_991
         for k, v in raw["numeric_facts_bp"].items():
             if len(bounded) >= MAX_NUMERIC_FACTS_BP:
                 break
@@ -239,6 +240,7 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
                 and len(k) <= 64
                 and len(k.encode("utf-8")) <= 64
                 and type(v) is int
+                and -max_safe_int <= v <= max_safe_int
             ):
                 next_bounded = {**bounded, k: v}
                 if (
