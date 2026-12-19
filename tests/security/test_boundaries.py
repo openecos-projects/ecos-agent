@@ -296,3 +296,28 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
     )
     assert nested_inf_compact["truncated"] is True
     assert nested_inf_compact["action"] == {}
+
+    # R13-10: Malformed surrogate dictionary keys MUST be dropped BEFORE normalization (never
+    # renamed to collide with or overwrite validated remediation cards regardless of key order).
+    assert json.loads(
+        budgeter.encode(
+            {
+                "action": {"target_bp": 7},
+                "a\ud800ction": {"target_bp": 9007199254740992},
+            }
+        )
+    ) == {"action": {"target_bp": 7}}
+    assert json.loads(
+        budgeter.encode(
+            {
+                "a\ud800ction": {"target_bp": 9007199254740992},
+                "action": {"target_bp": 7},
+            }
+        )
+    ) == {"action": {"target_bp": 7}}
+    assert json.loads(budgeter.encode({"a\ud800ction": {"target_bp": 9007199254740992}})) == {}
+    cyc: dict[str, object] = {}
+    cyc["self"] = cyc
+    assert json.loads(budgeter.encode({"action": {"target_bp": 7, "loop": cyc}})) == {
+        "action": {"target_bp": 7}
+    }

@@ -47,18 +47,79 @@ __all__ = [
 wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
 
 
-def _strip_surrogates_tree(value: object) -> object:
+def _drop_malformed_dict_keys(value: object, _active: set[int] | None = None) -> object:
+    """Drop dictionary entries with unpaired-surrogate keys BEFORE normalization (R13-10).
+
+    Never rewrites/renames keys so Unicode cleanup can never introduce key collisions or
+    overwrite validated remediation fields. Leaves string values intact for field validation.
+    """
+    if isinstance(value, list):
+        active = _active if _active is not None else set()
+        oid = id(value)
+        if oid in active:
+            return value
+        active.add(oid)
+        try:
+            changed = False
+            out_list: list[object] = []
+            for item in value:
+                cleaned = _drop_malformed_dict_keys(item, active)
+                if cleaned is not item:
+                    changed = True
+                out_list.append(cleaned)
+            return out_list if changed else value
+        finally:
+            active.discard(oid)
+    if isinstance(value, dict):
+        active = _active if _active is not None else set()
+        oid = id(value)
+        if oid in active:
+            return value
+        active.add(oid)
+        try:
+            changed = False
+            out_dict: dict[object, object] = {}
+            for k, v in value.items():
+                if isinstance(k, str) and not _is_valid_utf8_str(k):
+                    changed = True
+                    continue
+                cleaned_v = _drop_malformed_dict_keys(v, active)
+                if cleaned_v is not v:
+                    changed = True
+                out_dict[k] = cleaned_v
+            return out_dict if changed else value
+        finally:
+            active.discard(oid)
+    return value
+
+
+def _strip_surrogates_tree(value: object, _active: set[int] | None = None) -> object:
     if isinstance(value, str):
         return value if _is_valid_utf8_str(value) else _strip_surrogates(value)
     if isinstance(value, list):
-        return [_strip_surrogates_tree(item) for item in value]
+        active = _active if _active is not None else set()
+        oid = id(value)
+        if oid in active:
+            return value
+        active.add(oid)
+        try:
+            return [_strip_surrogates_tree(item, active) for item in value]
+        finally:
+            active.discard(oid)
     if isinstance(value, dict):
-        return {
-            (k if not isinstance(k, str) or _is_valid_utf8_str(k) else _strip_surrogates(k)): (
-                _strip_surrogates_tree(v)
-            )
-            for k, v in value.items()
-        }
+        active = _active if _active is not None else set()
+        oid = id(value)
+        if oid in active:
+            return value
+        active.add(oid)
+        try:
+            return {
+                k: _strip_surrogates_tree(v, active)
+                for k, v in value.items()
+                if not isinstance(k, str) or _is_valid_utf8_str(k)
+            }
+        finally:
+            active.discard(oid)
     return value
 
 
@@ -93,7 +154,8 @@ class OutputBudgeter:
         # `original_bytes` accurately reflects valid-JSON oversized inputs, while non-JSON
         # remediation values (e.g. 1e400, 10**5000) never raise prior to sanitization.
         raw_bytes = _safe_json_bytes(value)
-        normalized = _normalize_remediation_payload(value)
+        sanitized_input = _drop_malformed_dict_keys(value)
+        normalized = _normalize_remediation_payload(sanitized_input)
         normalized_bytes = _safe_json_bytes(normalized)
         if normalized_bytes is None:
             normalized = _strip_surrogates_tree(normalized)
@@ -102,7 +164,7 @@ class OutputBudgeter:
         else:
             serialized = json_text(normalized)
         if (
-            not _exceeds_tier_budgets(value)
+            not _exceeds_tier_budgets(sanitized_input)
             and not _exceeds_tier_budgets(normalized)
             and self.fits_wire_budget(
                 serialized, normalized if isinstance(normalized, dict) else None
@@ -111,7 +173,7 @@ class OutputBudgeter:
             return serialized
 
         # P0-10 / ADR-D3 / R6-09: Allocate mandatory P0 fields FIRST strictly <= P0_BUDGET_BYTES.
-        raw_src = value if isinstance(value, dict) else {}
+        raw_src = sanitized_input if isinstance(sanitized_input, dict) else {}
         src = normalized if isinstance(normalized, dict) else {}
         p0: dict = {
             "truncated": True,
