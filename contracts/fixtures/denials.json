@@ -13,5 +13,11 @@
     "arguments": {},
     "policy": "read-only",
     "required": "candidate"
+  },
+  {
+    "name": "ecc_area_estimate",
+    "arguments": {},
+    "policy": "read-only",
+    "required": "candidate"
   }
 ]

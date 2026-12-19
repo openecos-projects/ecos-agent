@@ -92,7 +92,7 @@ flowchart LR
   Client -->|HTTP MCP| Web
 ```
 
-契约 v1 保留 28 个核心工具、2 个可选工具和 9 份手册。默认策略为
+契约 v1 保留 30 个核心工具、2 个可选工具和 9 份手册。默认策略为
 `read-only`。隔离试验使用 `candidate`，写源文件和采纳参数需要
 `workspace-write`。宿主策略和云端令牌权限可进一步收紧权限。工程中的
 `.ecc_agent_tuning/` 保存调参回执，`.ecc-agent-sim/` 保存仿真证据。

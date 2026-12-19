@@ -14,7 +14,7 @@ runs. The scheduled workflow compares the latest ECC release and ECC-FE
 checkout. Configure ECC_WEB_CONTRACT_URL with the HTTPS URL of the Web JSON
 snapshot for the live drift check.
 
-Agent version 0.1.0 implements MCP contract 1.0.0. The server is ecc-mcp.
+Agent version 0.1.0 implements MCP contract 1.1.0. The server is ecc-mcp.
 Protocol dates are 2025-03-26 and 2024-11-05. Keep agentVersion, protocol
 date, contractVersion, aiKitVersion, aiContractVersion, eccVersion and
 eccFeVersion independent. Pin the contract digest separately. Record all
@@ -30,11 +30,13 @@ Run the following from the checkout with the relevant executable paths.
 
 ```sh
 ECOS_TEST_ECC_BIN=/opt/ecc/ecc uv run pytest tests/integration/test_real_ecc_fork.py
+ECOS_TEST_ECC_BIN=/opt/ecc/ecc uv run pytest tests/integration/test_real_ecc_area.py
 ECOS_TEST_FE_CLI=/opt/ecc-fe/bin/ecc-fe uv run pytest tests/integration/test_real_fe.py
 uv run python scripts/check_parity.py /path/to/phase0_baseline_contract.json
 uv run pytest tests/packaging
 ```
 
+The area test requires ECC with `area-estimate`, Yosys and a configured PDK.
 The parity script starts isolated stdio servers. Temporary executable markers
 control optional discovery without invoking engines. It verifies both local
 and cloud catalogs, action policies and actual Markdown payloads. Cloud

@@ -25,7 +25,8 @@ def test_publication():
     assert RAW == Path("contracts/mcp_contract.v1.json").read_bytes()
     assert subprocess.check_output(["ecos-agent", "contract", "export"]) == RAW
     assert check() == hashlib.sha256(RAW).hexdigest()
-    assert len(CONTRACT["canonicalTools"]) == 28
+    assert CONTRACT["contractVersion"] == "1.1.0"
+    assert len(CONTRACT["canonicalTools"]) == CONTRACT["canonicalCount"] == 30
     assert len(CONTRACT["optionalTools"]) == 2
     for tool in CONTRACT["canonicalTools"] + CONTRACT["optionalTools"]:
         spec = TOOLS[tool["name"]]
@@ -68,7 +69,11 @@ def test_golden_examples():
 def test_versioned_schemas():
     data = subprocess.check_output(["ecos-agent", "probe", "--json"])
     assert len(data) < 16384
-    jsonschema.validate(json.loads(data), load("probe.v1.schema"))
+    probe = json.loads(data)
+    jsonschema.validate(probe, load("probe.v1.schema"))
+    assert probe["contractDigest"] == hashlib.sha256(RAW).hexdigest()
+    assert probe["contractVersion"] == CONTRACT["contractVersion"]
+    assert probe["tools"][:30] == CONTRACT["profiles"]["core"]
     jsonschema.validate(
         dict(**ownership(), sessionId="s", workspaceId="w", status="running"),
         load("session.v1.schema"),

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from ecos_agent.core.errors import ToolError
+from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.runtime.process import run_bounded
 from ecos_agent.security.redaction import redact
 
@@ -25,6 +25,7 @@ class EccSubprocessRunner:
         plain: bool = False,
         accepted: tuple[int, ...] = (0,),
         timeout: float | None = None,
+        structured_errors: bool = False,
     ) -> Any:
         argv = [*(self.command if command is None else command), *args]
         if command is None and not self.command:
@@ -41,6 +42,17 @@ class EccSubprocessRunner:
         except subprocess.TimeoutExpired:
             raise ToolError("ECC command timed out") from None
         if completed.returncode not in accepted:
+            if structured_errors:
+                for stream in (completed.stderr, completed.stdout):
+                    try:
+                        payload = json.loads(stream)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(payload, dict) and isinstance(payload.get("ecos_error"), dict):
+                        message = payload["ecos_error"].get("message")
+                        if not isinstance(message, str):
+                            message = "ECC command failed"
+                        raise StructuredToolError(message, payload)
             detail = completed.stderr.strip() or completed.stdout.strip()
             raise ToolError(
                 f"ECC command exited with status {completed.returncode}: {redact(detail[:2000])}"

@@ -7,6 +7,7 @@ from pathlib import Path
 from ecos_agent import MCP_PROTOCOL_VERSIONS
 from ecos_agent.adapters.cloud.client import CloudClient
 from ecos_agent.adapters.cloud.rest.tools import CloudTools
+from ecos_agent.adapters.ecc_backend.area import area_estimate, pdk_inspect
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.configure import project_configure
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
@@ -97,6 +98,8 @@ def _discover(
             "ecc_fastcheck": cloud.fastcheck,
             "ecc_project_configure": cloud.project_configure,
             "ecc_tune_session": cloud.tune_session,
+            "ecc_area_estimate": cloud.area_estimate,
+            "ecc_pdk_inspect": cloud.pdk_inspect,
         }
     else:
         reader = LocalRead(args.project, EccSubprocessRunner(command, Path.cwd()), optional)
@@ -107,10 +110,14 @@ def _discover(
             if budget.fits_wire_budget(json_text(capabilities)):
                 return capabilities
             # tools/list serves the full schemas independently of the tool output budget.
-            return {
+            compact = {
                 **capabilities,
                 "tools": [{"name": spec.name, "description": spec.description} for spec in specs],
             }
+            if not budget.fits_wire_budget(json_text(compact)):
+                # resources/list also publishes the playbook titles.
+                compact["playbooks"] = [{"uri": item.uri} for item in resources]
+            return compact
 
         sessions: SessionProvider = session_provider or LocalTune(writer)
         handlers = {
@@ -144,6 +151,10 @@ def _discover(
                 reader.project(a), reader.runner, a
             ),
             "ecc_tune_session": sessions.call,
+            "ecc_area_estimate": lambda a: area_estimate(
+                reader.project(a), reader.runner, a, budget
+            ),
+            "ecc_pdk_inspect": lambda a: pdk_inspect(reader.runner, a, budget),
         }
         if binary := optional["ecc_fe"]:
             handlers.update(

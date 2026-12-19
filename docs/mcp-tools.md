@@ -1,4 +1,4 @@
-# MCP tools in Contract 1.0.0
+# MCP tools in Contract 1.1.0
 
 Use tools/list for full property schemas. The tables summarize the
 [public contract](../contracts/mcp_contract.v1.json). A dash means there is
@@ -59,6 +59,30 @@ candidateId, compare against the source, and ask for approval before adoption.
 | `ecc_sim_run` | — | candidate | Run RTL simulation, list saved runs, or inspect a run by simId. rtlFiles lists design RTL sources only (do not include testbench); omit rtlFiles to auto-discover under rtl/. |
 | `ecc_waveform_inspect` | — | read-only | Inspect VCD by simId. Bound signals and transitions when tracing X/Z values. |
 | `ecc_geometry_probe` | — | read-only | Probe saved layout geometry. Begin with a summary for the target workspace. |
+
+## Local synthesis and PDK geometry
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_area_estimate` | — | candidate | Measure mapped standard cells with ECC's `fast-estimate-v1` profile. |
+| `ecc_pdk_inspect` | — | read-only | Read NAND2 reference area, site, tap, endcap, halo and routing geometry, plus PDK and library digests. |
+
+Both core tools require local mode. Pass `{}` to inspect the active PDK or
+`{"pdk":"ics55"}` to select it explicitly. Area estimation uses the active
+project unless `projectId` selects a project under the allowed root. For example,
+pass `{"topModule":"counter","clockPort":"clk","frequencyMhz":100}` or
+`{"topModule":"alu","noClock":true}`. ECC writes into a private temporary
+directory that the agent removes after the call. The timeout is 90 seconds
+for synthesis and 30 seconds for PDK inspection. If the tool reports
+`ECC_AREA_ESTIMATE_UNSUPPORTED`, upgrade ECC or set `--ecc-bin`.
+
+Use `status` to interpret the Stage A measurement. ABC delay is a mapping
+proxy. Timing always reports `staAvailable=false` and `verifiedFmaxMhz=null`.
+For `unmapped_memory`, check `inferredMemories` for large `$mem` arrays. For
+`unresolved_blackbox`, inspect `unresolvedInstances` and the
+`UNRESOLVED_MACRO_GEOMETRY` code. Never infer total die area or template fit
+from incomplete mapping. A `truncated` result may contain only the first
+inventory entries. When present, `inventoryCounts` gives the original list sizes.
 
 ## Optional local profiles
 

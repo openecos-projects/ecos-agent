@@ -65,7 +65,7 @@ def test_wheel_and_sdist(tmp_path):
     binary = venv / ("Scripts" if os.name == "nt" else "bin")
     run("uv", "pip", "install", "--no-deps", "--offline", "--python", binary / "python", wheel)
     smoke(tmp_path, binary / "ecos-agent")
-    assert len(json.loads(run(binary / "ecc-mcp", "--probe-tools", cwd=tmp_path))["tools"]) >= 28
+    assert len(json.loads(run(binary / "ecc-mcp", "--probe-tools", cwd=tmp_path))["tools"]) >= 30
     assert not (binary / "ecos-mcp").exists()
 
 

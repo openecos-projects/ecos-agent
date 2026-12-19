@@ -175,8 +175,10 @@ def test_canonical_tools_and_simulation_schema():
         server, _request("initialize", {"protocolVersion": "2024-11-05"}), _request("tools/list")
     )
     listed_tools = {tool["name"] for tool in listed["result"]["tools"]}
-    assert len(listed_tools) == 28
+    assert len(listed_tools) == 30
     assert {
+        "ecc_area_estimate",
+        "ecc_pdk_inspect",
         "ecc_fastcheck",
         "ecc_file_list",
         "ecc_file_read",

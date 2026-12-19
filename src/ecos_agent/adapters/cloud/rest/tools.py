@@ -66,6 +66,12 @@ class CloudTools:
     def project_info(self, args: Arguments) -> object:
         return self.client.request("GET", _project(args))
 
+    def area_estimate(self, _args: Arguments) -> object:
+        raise ToolError("Stage A synthesis requires local mode with ecc area-estimate.")
+
+    def pdk_inspect(self, _args: Arguments) -> object:
+        raise ToolError("PDK inspection requires local mode with ecc pdk inspect.")
+
     def project_configure(self, args: Arguments) -> object:
         path = _project(args)
         if args["action"] == "configure":

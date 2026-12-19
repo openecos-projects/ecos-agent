@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from ecos_agent.contracts.catalog import ToolSpec
 from ecos_agent.contracts.validation import validate_object
-from ecos_agent.core.errors import ToolError, ValidationError
+from ecos_agent.core.errors import StructuredToolError, ToolError, ValidationError
 from ecos_agent.core.models import Arguments, PolicyTier, PromptSpec, ResourceSpec
 from ecos_agent.protocol.jsonrpc import RpcError
 from ecos_agent.security.output_budget import OutputBudgeter, json_text, wire_request_id
@@ -48,6 +48,13 @@ class Registry:
         try:
             authorize(spec.name, spec.policy_for(args), self.policy)
             result = handler(args)
+        except StructuredToolError as exc:
+            try:
+                return self._content(exc.payload, is_error=True)
+            except (ValueError, RecursionError):
+                return self._content(
+                    {"error": "Invalid or oversized error envelope"}, is_error=True
+                )
         except (ToolError, OSError, ValueError) as exc:
             return self._content({"error": str(exc)}, is_error=True)
         return self._content(result)

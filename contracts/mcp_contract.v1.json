@@ -1,6 +1,6 @@
 {
   "serverName": "ecc-mcp",
-  "contractVersion": "1.0.0",
+  "contractVersion": "1.1.0",
   "profiles": {
     "core": [
       "ecc_capabilities",
@@ -30,7 +30,9 @@
       "ecc_geometry_probe",
       "ecc_fastcheck",
       "ecc_project_configure",
-      "ecc_tune_session"
+      "ecc_tune_session",
+      "ecc_area_estimate",
+      "ecc_pdk_inspect"
     ],
     "frontend": [
       "ecc_fe_check"
@@ -40,7 +42,7 @@
     ]
   },
   "sourceEccCommit": "40a4b8928fe62af48f0d736beaa20ac8233735c9",
-  "canonicalCount": 28,
+  "canonicalCount": 30,
   "canonicalTools": [
     {
       "name": "ecc_capabilities",
@@ -1480,6 +1482,63 @@
         "list": "read-only",
         "cancel": "candidate"
       }
+    },
+    {
+      "name": "ecc_area_estimate",
+      "description": "Measure local mapped cell area and unresolved RTL with fast-estimate-v1. ABC delay is a proxy.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Omit for the active local project."
+          },
+          "topModule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Override the synthesis top module."
+          },
+          "clockPort": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Clock port when noClock is false."
+          },
+          "frequencyMhz": {
+            "type": "number",
+            "description": "Positive frequency or delay budget basis in MHz."
+          },
+          "noClock": {
+            "type": "boolean",
+            "description": "Select a clockless design. Omit clockPort when true."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {}
+    },
+    {
+      "name": "ecc_pdk_inspect",
+      "description": "Read local PDK geometry, NAND2 reference area and library digests.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pdk": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "PDK identifier. Omit for the active PDK."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "read-only",
+      "actionPolicies": {}
     }
   ],
   "optionalTools": [

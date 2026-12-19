@@ -100,7 +100,7 @@ flowchart LR
   Client -->|HTTP MCP| Web
 ```
 
-[Contract v1](contracts/README.md) publishes 28 core tools, two optional tools
+[Contract v1](contracts/README.md) publishes 30 core tools, two optional tools
 and nine playbooks. `read-only` is the default. `candidate` permits isolated
 experiments. `workspace-write` includes baseline changes and source edits.
 External compilers and simulators execute project inputs. Isolate untrusted

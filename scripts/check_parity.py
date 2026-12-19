@@ -23,10 +23,16 @@ def verify(baseline: Path) -> None:
     assert hashlib.sha256(raw).hexdigest() == digest
     assert raw == Path("contracts/mcp_contract.v1.json").read_bytes()
     published = json.loads(raw)
-    for key in ("sourceEccCommit", "canonicalCount", "canonicalTools", "optionalTools"):
+    for key in ("sourceEccCommit", "optionalTools"):
         assert published[key] == frozen[key], key
-    tools = frozen["canonicalTools"] + frozen["optionalTools"]
-    assert len(frozen["canonicalTools"]) == 28 and len(tools) == 30
+    # Phase 0 predates the two append-only Contract 1.1 tools.
+    count = frozen["canonicalCount"]
+    assert count in (28, 30) and len(frozen["canonicalTools"]) == count
+    core = published["canonicalTools"]
+    assert core[:count] == frozen["canonicalTools"]
+    assert [t["name"] for t in core[28:]] == ["ecc_area_estimate", "ecc_pdk_inspect"]
+    tools = core + frozen["optionalTools"]
+    assert published["canonicalCount"] == len(core) == 30 and len(tools) == 32
     for row in tools:
         spec = TOOLS[row["name"]]
         assert spec.required_policy.name.lower().replace("_", "-") == row["minimumPolicy"]
@@ -58,9 +64,9 @@ def verify(baseline: Path) -> None:
             "ECOS_FE_COMPILER_ROOT",
         ):
             env.pop(key, None)
-        for mode, count in (("cloud", 28), ("local", 28), ("local", 29), ("local", 30)):
-            if count > 28:
-                binary = Path(folder) / ("ecc-fe" if count == 29 else "chipgeom-probe-cli")
+        for mode, count in (("cloud", 30), ("local", 30), ("local", 31), ("local", 32)):
+            if count > len(core):
+                binary = Path(folder) / ("ecc-fe" if count == 31 else "chipgeom-probe-cli")
                 binary.write_text("#!/bin/sh\nexit 1\n")
                 binary.chmod(0o700)
             argv = [cli, "mcp", "--mode", mode]

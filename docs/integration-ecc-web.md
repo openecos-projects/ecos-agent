@@ -16,7 +16,9 @@ local process, so the service must enforce every minimum and tenant boundary.
 
 For stdio-only clients install the agent alone. Use a scoped token and send
 `ecc_list_projects` first. Supply an explicit projectId for project operations.
-The compatible REST adapter binds all 28 core tools. The HTTP MCP bridge is a
+The REST adapter exposes 30 core tools. Two require a local ECC installation.
+Calls to `ecc_area_estimate` and `ecc_pdk_inspect` return a local-mode
+guidance error without making an HTTP request. The HTTP MCP bridge is a
 foundation for reviewed JSON exchanges. It is separate from the default
 REST path. Do not retry an uncertain write across transports.
 
