@@ -257,3 +257,22 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
         json.dumps(mixed_invalid, separators=(",", ":"), sort_keys=True).encode("utf-8")
     )
     assert enc_mixed["repair_card"]["numeric_facts_bp"] == {"valid_keep": 7}
+
+    # R11-09: 8 x 64-byte keys + small valid key 'z':2 retains 7 large + 'z' (8 facts, <= 512 B)
+    eight_plus_small = {
+        "repair_card": {
+            "numeric_facts_bp": {
+                **{f"k{i}_{'a' * 61}": 1 for i in range(8)},
+                "z": 2,
+            }
+        }
+    }
+    enc_8p = json.loads(budgeter.encode(eight_plus_small))
+    assert enc_8p["truncated"] is True
+    assert len(enc_8p["repair_card"]["numeric_facts_bp"]) == 8
+    assert enc_8p["repair_card"]["numeric_facts_bp"]["z"] == 2
+    assert len(json.dumps(enc_8p["repair_card"], separators=(",", ":")).encode("utf-8")) <= 512
+
+    # R11-09: Malformed non-JSON remediation fields (10**5000, inf) never throw
+    assert json.loads(budgeter.encode({"action": {"tier": 10**5000}})) == {"action": {}}
+    assert json.loads(budgeter.encode({"action": {"tier": float("inf")}})) == {"action": {}}
