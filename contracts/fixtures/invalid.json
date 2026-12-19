@@ -36,5 +36,12 @@
       "pdk": ""
     },
     "code": -32602
+  },
+  {
+    "name": "ecc_timing_estimate",
+    "arguments": {
+      "top_paths": 11
+    },
+    "code": -32602
   }
 ]

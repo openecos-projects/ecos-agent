@@ -86,7 +86,7 @@ Public registration keys are `ecos-ecc` and `ecos_ecc` for Codex. Read the
 flowchart LR
   Client[Studio or IDE] --> CLI[CLI and bootstrap]
   CLI --> MCP[JSON-RPC registry]
-  Contract[Contract v1] --> MCP
+  Contract[Contract v1.2.0] --> MCP
   Contract --> Books[Playbooks and prompts]
   Books --> MCP
   MCP --> Guard[Validation and policy]
@@ -100,7 +100,7 @@ flowchart LR
   Client -->|HTTP MCP| Web
 ```
 
-[Contract v1](contracts/README.md) publishes 30 core tools, two optional tools
+[Contract v1.2.0](contracts/README.md) publishes 31 core tools, two optional tools
 and nine playbooks. `read-only` is the default. `candidate` permits isolated
 experiments. `workspace-write` includes baseline changes and source edits.
 External compilers and simulators execute project inputs. Isolate untrusted

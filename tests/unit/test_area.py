@@ -17,29 +17,6 @@ from ecos_agent.protocol.stdio import serve
 from ecos_agent.security.output_budget import BUSINESS_PAYLOAD_BUDGET_BYTES, OutputBudgeter
 
 
-@pytest.fixture
-def backend(tmp_path, monkeypatch):
-    run = Mock()
-    monkeypatch.setattr("ecos_agent.adapters.ecc_backend.client.run_bounded", run)
-
-    def registry(policy="candidate", limit=16384):
-        args = _parser().parse_args(
-            [
-                "--project",
-                str(tmp_path),
-                "--policy",
-                policy,
-                "--ecc-bin",
-                sys.executable,
-                "--max-output-bytes",
-                str(limit),
-            ]
-        )
-        return _discover(args)[1]
-
-    return registry, run
-
-
 def call(registry, name="ecc_area_estimate", *, error=False, **args):
     reply = registry.call(name, args)
     text = reply["content"][0]["text"]
@@ -326,7 +303,7 @@ def test_large_inventory_framed_stdio(backend, limit):
         assert result["mappedStdCellAreaUm2"] == 72
 
 
-def test_stage_a_requires_local_ecc(monkeypatch):
+def test_measurements_require_local_ecc(monkeypatch):
     monkeypatch.setenv("ECC_API_TOKEN", "example")
     request = Mock()
     monkeypatch.setattr("ecos_agent.bootstrap.CloudClient.request", request)
@@ -334,7 +311,7 @@ def test_stage_a_requires_local_ecc(monkeypatch):
         ["--mode", "cloud", "--cloud-url", "https://example.invalid", "--policy", "candidate"]
     )
     _, registry = _discover(args)
-    for name in ("ecc_area_estimate", "ecc_pdk_inspect"):
+    for name in ("ecc_area_estimate", "ecc_pdk_inspect", "ecc_timing_estimate"):
         assert "local mode" in call(registry, name, error=True)["error"]
     request.assert_not_called()
 
@@ -354,6 +331,6 @@ def test_error_card_is_sanitized_before_serialization(backend):
 def test_missing_ecc_is_an_availability_error(backend, monkeypatch):
     registry, run = backend
     monkeypatch.setattr("ecos_agent.bootstrap.resolve_ecc_bin", lambda _: ())
-    for name in ("ecc_area_estimate", "ecc_pdk_inspect"):
+    for name in ("ecc_area_estimate", "ecc_pdk_inspect", "ecc_timing_estimate"):
         assert "ECC CLI unavailable" in call(registry(), name, error=True)["error"]
     run.assert_not_called()

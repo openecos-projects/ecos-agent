@@ -306,11 +306,28 @@ def test_canonical_capability_contract(frontend):
         {"name": row["name"], "description": row["description"]} for row in published
     ]
     tools = [row for row in published if row["name"] != "ecc_fe_check"]
-    assert len(tools) == 30
+    assert len(tools) == 31
     # The published ECC/ECC Web tool descriptions form a compatibility contract.
     assert hashlib.sha256(json.dumps(tools, sort_keys=True).encode()).hexdigest() == (
-        "12494956e562981eec4c5abe52f6fc7710303def4392c1b05cb866059a1dd377"
+        "842762e169672677c55c84285ec5de1d9d1d5fc55db72c37e51b96ffeaba17af"
     )
     assert len(capabilities["playbooks"]) == len(registry().prompts) == 9
     playbook = registry().resources["ecc://playbooks/rtl_sim_and_waveform"]
     assert "## Clockless (`flow.no_clock`) and Frontend Review Handoff" in playbook.text
+
+
+def test_capabilities_with_long_executable_paths(frontend, monkeypatch):
+    registry, _ = frontend
+    prefix = "/opt/" + "x" * 160
+    monkeypatch.setattr(
+        "ecos_agent.bootstrap.discover_optional_tools",
+        lambda: {
+            "ecc_fe": prefix + "/ecc-fe",
+            "chipgeom_probe_cli": prefix + "/chipgeom-probe-cli",
+        },
+    )
+    active = registry()
+    error, capabilities = _call(active, "ecc_capabilities", {})
+    assert not error
+    assert [row["name"] for row in capabilities["tools"]] == list(active.tools)
+    assert len(active.tools) == 33

@@ -1,4 +1,4 @@
-# MCP tools in Contract 1.1.0
+# MCP tools in Contract 1.2.0
 
 Use tools/list for full property schemas. The tables summarize the
 [public contract](../contracts/mcp_contract.v1.json). A dash means there is
@@ -65,10 +65,11 @@ candidateId, compare against the source, and ask for approval before adoption.
 | Tool | Required fields | Default minimum | Purpose |
 | --- | --- | --- | --- |
 | `ecc_area_estimate` | — | candidate | Measure mapped standard cells with ECC's `fast-estimate-v1` profile. |
+| `ecc_timing_estimate` | — | candidate | Check post-synthesis timing and mapped area in one local ECC run. |
 | `ecc_pdk_inspect` | — | read-only | Read NAND2 reference area, site, tap, endcap, halo and routing geometry, plus PDK and library digests. |
 
-Both core tools require local mode. Pass `{}` to inspect the active PDK or
-`{"pdk":"ics55"}` to select it explicitly. Area estimation uses the active
+All three core tools require local mode. Pass `{}` to inspect the active PDK or
+`{"pdk":"ics55"}` to select it explicitly. Each estimate uses the active
 project unless `projectId` selects a project under the allowed root. For example,
 pass `{"topModule":"counter","clockPort":"clk","frequencyMhz":100}` or
 `{"topModule":"alu","noClock":true}`. ECC writes into a private temporary
@@ -76,13 +77,36 @@ directory that the agent removes after the call. The timeout is 90 seconds
 for synthesis and 30 seconds for PDK inspection. If the tool reports
 `ECC_AREA_ESTIMATE_UNSUPPORTED`, upgrade ECC or set `--ecc-bin`.
 
-Use `status` to interpret the Stage A measurement. ABC delay is a mapping
+Use `status` to interpret the `ecc_area_estimate` Stage A measurement. ABC delay is a mapping
 proxy. Timing always reports `staAvailable=false` and `verifiedFmaxMhz=null`.
 For `unmapped_memory`, check `inferredMemories` for large `$mem` arrays. For
 `unresolved_blackbox`, inspect `unresolvedInstances` and the
 `UNRESOLVED_MACRO_GEOMETRY` code. Never infer total die area or template fit
 from incomplete mapping. A `truncated` result may contain only the first
 inventory entries. When present, `inventoryCounts` gives the original list sizes.
+
+### Fast timing before place and route
+
+Call `ecc_timing_estimate` with `{}` for `fast-timing-v1` and five paths. For
+example, pass `{"top":"counter","clock":"clk","frequency_mhz":100,"top_paths":3}`.
+Use `profile="timing-opt-v1"` to try the stronger delay optimization. Set
+`top_paths` from 1 to 10. For a clockless design omit `clock` and pass
+`no_clock=true`. The aliases `topModule`, `clockPort`, `frequencyMhz`, `topPaths`
+and `noClock` also work. Use one spelling per argument.
+
+Pass `sdc` as a project-relative path to a trusted constraints file. The agent
+copies the file into the private temporary directory. ECC prioritizes user
+constraints, then explicit clock settings, then inference. Check `sdcSource`
+and `sdcSummary` before comparing results. If ECC reports
+`ECC_TIMING_ESTIMATE_UNSUPPORTED`, upgrade ECC or select it with `--ecc-bin`.
+
+Inspect `postSynthSta.pathGroups`, `criticalPaths` and `areaSummary` together.
+The `post_synthesis` corner uses `zero_wireload`. Only the full flow can verify
+signoff timing. `verifiedSignoffFmaxMhz` stays null. When timing is incomplete,
+`postSynthSta` is null and `criticalPaths` is empty. For `unmapped_memory` or
+`unresolved_blackbox`, check the sampled inventories in `areaSummary` when
+available. A `truncated` response omits some details to fit the frame. The
+agent returns no raw timing reports.
 
 ## Optional local profiles
 

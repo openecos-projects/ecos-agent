@@ -17,7 +17,7 @@ from ecos_agent.runtime.project import LocalProject
 
 def test_configure_policy():
     tools = {spec.name: spec for spec in CANONICAL_TOOLS}
-    assert len(tools) == 30
+    assert len(tools) == 31
     spec = tools["ecc_project_configure"]
     assert [spec.policy_for({"action": a}) for a in ("discover", "configure")] == [
         PolicyTier.READ_ONLY,

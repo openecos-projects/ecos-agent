@@ -25,14 +25,18 @@ def verify(baseline: Path) -> None:
     published = json.loads(raw)
     for key in ("sourceEccCommit", "optionalTools"):
         assert published[key] == frozen[key], key
-    # Phase 0 predates the two append-only Contract 1.1 tools.
+    # Phase 0 predates the append-only Contract 1.1 and 1.2 tools.
     count = frozen["canonicalCount"]
-    assert count in (28, 30) and len(frozen["canonicalTools"]) == count
+    assert count in (28, 30, 31) and len(frozen["canonicalTools"]) == count
     core = published["canonicalTools"]
     assert core[:count] == frozen["canonicalTools"]
-    assert [t["name"] for t in core[28:]] == ["ecc_area_estimate", "ecc_pdk_inspect"]
+    assert [t["name"] for t in core[28:]] == [
+        "ecc_area_estimate",
+        "ecc_pdk_inspect",
+        "ecc_timing_estimate",
+    ]
     tools = core + frozen["optionalTools"]
-    assert published["canonicalCount"] == len(core) == 30 and len(tools) == 32
+    assert published["canonicalCount"] == len(core) == 31 and len(tools) == 33
     for row in tools:
         spec = TOOLS[row["name"]]
         assert spec.required_policy.name.lower().replace("_", "-") == row["minimumPolicy"]
@@ -40,7 +44,13 @@ def verify(baseline: Path) -> None:
             "actionPolicies"
         ]
     books = frozen["playbooks"]
-    assert len(books) == 9
+    assert len(books) == len(published["playbooks"]) == 9
+    if count < 31:
+        # Only playbook 03 changed in 1.2. Keep the frozen identity and check the new
+        # content against the published hash and size below, like all other books.
+        assert books[2]["filename"] == "03_synthesis_and_timing.md"
+        for key in ("sha256", "bytes"):
+            books[2][key] = published["playbooks"][2][key]
     requests = []
 
     def request(method: str, **params: Any):
@@ -64,9 +74,9 @@ def verify(baseline: Path) -> None:
             "ECOS_FE_COMPILER_ROOT",
         ):
             env.pop(key, None)
-        for mode, count in (("cloud", 30), ("local", 30), ("local", 31), ("local", 32)):
+        for mode, count in (("cloud", 31), ("local", 31), ("local", 32), ("local", 33)):
             if count > len(core):
-                binary = Path(folder) / ("ecc-fe" if count == 31 else "chipgeom-probe-cli")
+                binary = Path(folder) / ("ecc-fe" if count == 32 else "chipgeom-probe-cli")
                 binary.write_text("#!/bin/sh\nexit 1\n")
                 binary.chmod(0o700)
             argv = [cli, "mcp", "--mode", mode]

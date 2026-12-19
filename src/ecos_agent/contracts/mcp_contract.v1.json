@@ -1,6 +1,6 @@
 {
   "serverName": "ecc-mcp",
-  "contractVersion": "1.1.0",
+  "contractVersion": "1.2.0",
   "profiles": {
     "core": [
       "ecc_capabilities",
@@ -32,7 +32,8 @@
       "ecc_project_configure",
       "ecc_tune_session",
       "ecc_area_estimate",
-      "ecc_pdk_inspect"
+      "ecc_pdk_inspect",
+      "ecc_timing_estimate"
     ],
     "frontend": [
       "ecc_fe_check"
@@ -42,7 +43,7 @@
     ]
   },
   "sourceEccCommit": "40a4b8928fe62af48f0d736beaa20ac8233735c9",
-  "canonicalCount": 30,
+  "canonicalCount": 31,
   "canonicalTools": [
     {
       "name": "ecc_capabilities",
@@ -1539,6 +1540,90 @@
       },
       "minimumPolicy": "read-only",
       "actionPolicies": {}
+    },
+    {
+      "name": "ecc_timing_estimate",
+      "description": "Check local post-synthesis zero-wireload timing and area before P&R.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Omit for the active local project."
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "fast-timing-v1",
+              "timing-opt-v1"
+            ],
+            "default": "fast-timing-v1"
+          },
+          "top": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Override the synthesis top module."
+          },
+          "clock": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Clock port when no_clock is false."
+          },
+          "frequency_mhz": {
+            "type": "number",
+            "description": "Positive frequency or delay budget basis in MHz."
+          },
+          "sdc": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Project-relative SDC file."
+          },
+          "no_clock": {
+            "type": "boolean",
+            "description": "Use a virtual clock budget. Omit clock when true."
+          },
+          "top_paths": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 5
+          },
+          "topModule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Alias for top. Supply only one spelling."
+          },
+          "clockPort": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Alias for clock. Supply only one spelling."
+          },
+          "frequencyMhz": {
+            "type": "number",
+            "description": "Alias for frequency_mhz. Supply only one spelling."
+          },
+          "noClock": {
+            "type": "boolean",
+            "description": "Alias for no_clock. Supply only one spelling."
+          },
+          "topPaths": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Alias for top_paths. Supply only one spelling."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "minimumPolicy": "candidate",
+      "actionPolicies": {}
     }
   ],
   "optionalTools": [
@@ -1641,8 +1726,8 @@
     {
       "filename": "03_synthesis_and_timing.md",
       "slug": "synthesis_and_timing",
-      "sha256": "69cff99eac90be1c3500223fc5582a716d9cbfa3e7c3d25f8c66b256cc617a26",
-      "bytes": 2060,
+      "sha256": "bc021342fae5e4695f02e75fe67ec3fa8afc8b0cdf943f9ee76f4703bec6e9af",
+      "bytes": 2890,
       "uri": "ecc://playbooks/synthesis_and_timing",
       "promptName": "playbook_synthesis_and_timing"
     },

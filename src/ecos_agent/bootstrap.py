@@ -13,6 +13,7 @@ from ecos_agent.adapters.ecc_backend.configure import project_configure
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
 from ecos_agent.adapters.ecc_backend.read import LocalRead
 from ecos_agent.adapters.ecc_backend.sweep import LocalSweep
+from ecos_agent.adapters.ecc_backend.timing import timing_estimate
 from ecos_agent.adapters.ecc_frontend.capabilities import bindings as frontend_bindings
 from ecos_agent.adapters.ecc_frontend.client import FrontendCliProvider
 from ecos_agent.adapters.rtl.fastcheck import fastcheck
@@ -100,6 +101,7 @@ def _discover(
             "ecc_tune_session": cloud.tune_session,
             "ecc_area_estimate": cloud.area_estimate,
             "ecc_pdk_inspect": cloud.pdk_inspect,
+            "ecc_timing_estimate": cloud.timing_estimate,
         }
     else:
         reader = LocalRead(args.project, EccSubprocessRunner(command, Path.cwd()), optional)
@@ -117,6 +119,9 @@ def _discover(
             if not budget.fits_wire_budget(json_text(compact)):
                 # resources/list also publishes the playbook titles.
                 compact["playbooks"] = [{"uri": item.uri} for item in resources]
+            if not budget.fits_wire_budget(json_text(compact)):
+                # Long executable paths can crowd out descriptions with both profiles enabled.
+                compact["tools"] = [{"name": spec.name} for spec in specs]
             return compact
 
         sessions: SessionProvider = session_provider or LocalTune(writer)
@@ -155,6 +160,9 @@ def _discover(
                 reader.project(a), reader.runner, a, budget
             ),
             "ecc_pdk_inspect": lambda a: pdk_inspect(reader.runner, a, budget),
+            "ecc_timing_estimate": lambda a: timing_estimate(
+                reader.project(a), reader.runner, a, budget
+            ),
         }
         if binary := optional["ecc_fe"]:
             handlers.update(

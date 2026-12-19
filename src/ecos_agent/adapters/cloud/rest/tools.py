@@ -69,6 +69,9 @@ class CloudTools:
     def area_estimate(self, _args: Arguments) -> object:
         raise ToolError("Stage A synthesis requires local mode with ecc area-estimate.")
 
+    def timing_estimate(self, _args: Arguments) -> object:
+        raise ToolError("Timing estimation requires local mode with ecc timing-estimate.")
+
     def pdk_inspect(self, _args: Arguments) -> object:
         raise ToolError("PDK inspection requires local mode with ecc pdk inspect.")
 
@@ -370,12 +373,8 @@ class CloudTools:
             )
             if sim_id is None:
                 raise ToolError("No saved simulation waveform")
-        return waveform.waveform_inspect(
-            self.client,
-            base + "/" + _segment(sim_id) + "/waveform",
-            sim_id,
-            args,
-        )
+        path = base + "/" + _segment(sim_id) + "/waveform"
+        return waveform.waveform_inspect(self.client, path, sim_id, args)
 
     def geometry_probe(self, args: Arguments) -> object:
         if not args.get("workspaceId"):

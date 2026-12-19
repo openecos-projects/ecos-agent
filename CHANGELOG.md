@@ -9,6 +9,8 @@
   nine playbooks. Server initialization now reports the implementation version.
 - Added local Stage A synthesis and PDK inspection in Contract 1.1.0,
   bringing the core catalog to 30 tools.
+- Added local `ecc_timing_estimate` and pre-P&R timing guidance in Contract
+  1.2.0, bringing the core catalog to 31 tools.
 - Added standalone session ownership, bounded subprocess I/O, environment
   filtering, guarded project updates, zipapp, Linux onedir and Nix packaging.
 
