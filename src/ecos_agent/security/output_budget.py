@@ -47,23 +47,32 @@ __all__ = [
 wire_request_id: ContextVar[object] = ContextVar("wire_request_id", default="0" * 36)
 
 
-def _drop_malformed_dict_keys(value: object, _active: set[int] | None = None) -> object:
-    """Drop dictionary entries with unpaired-surrogate keys BEFORE normalization (R13-10).
+_CYCLE = object()
+
+
+def _drop_malformed_dict_keys(
+    value: object, _active: set[int] | None = None, *, _in_card: bool = False
+) -> object:
+    """Drop unpaired-surrogate keys BEFORE normalization and break outer cycles (R13-10/R14-F10).
 
     Never rewrites/renames keys so Unicode cleanup can never introduce key collisions or
-    overwrite validated remediation fields. Leaves string values intact for field validation.
+    overwrite validated remediation fields. Preserves cyclic values inside ``action`` /
+    ``repair_card`` so remediation normalization drops those invalid fields cleanly.
     """
     if isinstance(value, list):
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:
-            return value
+            return value if _in_card else _CYCLE
         active.add(oid)
         try:
             changed = False
             out_list: list[object] = []
             for item in value:
-                cleaned = _drop_malformed_dict_keys(item, active)
+                cleaned = _drop_malformed_dict_keys(item, active, _in_card=_in_card)
+                if cleaned is _CYCLE:
+                    changed = True
+                    continue
                 if cleaned is not item:
                     changed = True
                 out_list.append(cleaned)
@@ -74,7 +83,7 @@ def _drop_malformed_dict_keys(value: object, _active: set[int] | None = None) ->
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:
-            return value
+            return value if _in_card else _CYCLE
         active.add(oid)
         try:
             changed = False
@@ -83,7 +92,11 @@ def _drop_malformed_dict_keys(value: object, _active: set[int] | None = None) ->
                 if isinstance(k, str) and not _is_valid_utf8_str(k):
                     changed = True
                     continue
-                cleaned_v = _drop_malformed_dict_keys(v, active)
+                child_in_card = _in_card or (k in {"action", "repair_card"})
+                cleaned_v = _drop_malformed_dict_keys(v, active, _in_card=child_in_card)
+                if cleaned_v is _CYCLE:
+                    changed = True
+                    continue
                 if cleaned_v is not v:
                     changed = True
                 out_dict[k] = cleaned_v
@@ -100,24 +113,32 @@ def _strip_surrogates_tree(value: object, _active: set[int] | None = None) -> ob
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:
-            return value
+            return _CYCLE
         active.add(oid)
         try:
-            return [_strip_surrogates_tree(item, active) for item in value]
+            out_list: list[object] = []
+            for item in value:
+                cleaned = _strip_surrogates_tree(item, active)
+                if cleaned is not _CYCLE:
+                    out_list.append(cleaned)
+            return out_list
         finally:
             active.discard(oid)
     if isinstance(value, dict):
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:
-            return value
+            return _CYCLE
         active.add(oid)
         try:
-            return {
-                k: _strip_surrogates_tree(v, active)
-                for k, v in value.items()
-                if not isinstance(k, str) or _is_valid_utf8_str(k)
-            }
+            out_dict: dict[object, object] = {}
+            for k, v in value.items():
+                if isinstance(k, str) and not _is_valid_utf8_str(k):
+                    continue
+                cleaned_v = _strip_surrogates_tree(v, active)
+                if cleaned_v is not _CYCLE:
+                    out_dict[k] = cleaned_v
+            return out_dict
         finally:
             active.discard(oid)
     return value

@@ -321,3 +321,10 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
     assert json.loads(budgeter.encode({"action": {"target_bp": 7, "loop": cyc}})) == {
         "action": {"target_bp": 7}
     }
+    # R14-F10: Cyclic root payload with malformed surrogate key never raises Circular reference
+    root_cyc: dict[str, object] = {
+        "action": {"target_bp": 7},
+        "a\ud800ction": {"target_bp": 999},
+    }
+    root_cyc["self"] = root_cyc
+    assert json.loads(budgeter.encode(root_cyc)) == {"action": {"target_bp": 7}}
