@@ -174,3 +174,46 @@ def test_frame_limits(data):
     serve(io.BytesIO(data), output, dispatch)
     assert b'"error"' in output.getvalue()
     dispatch.assert_not_called()
+
+
+def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
+    from ecos_agent.security.output_budget import OutputBudgeter
+
+    budgeter = OutputBudgeter(16384)
+    sample_facts = {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+        "unsafe_pos": 9007199254740992,
+        "unsafe_neg": -9007199254740992,
+        "frac": 1.5,
+        "flag": True,
+    }
+    fast_out = json.loads(
+        budgeter.encode(
+            {
+                "repair_card": {"action_id": "act_fast", "numeric_facts_bp": sample_facts},
+                "action": {
+                    "action_id": "act_fast_2",
+                    "numeric_facts_bp": {"unsafe": 9007199254740992, "ok": 42},
+                },
+            }
+        )
+    )
+    assert fast_out["repair_card"]["numeric_facts_bp"] == {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+    }
+    assert fast_out["action"]["numeric_facts_bp"] == {"ok": 42}
+
+    compact_out = json.loads(
+        budgeter.encode(
+            {
+                "repair_card": {"action_id": "act_compact", "numeric_facts_bp": sample_facts},
+                "bulk": "x" * 6000,
+            }
+        )
+    )
+    assert compact_out["repair_card"]["numeric_facts_bp"] == {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+    }

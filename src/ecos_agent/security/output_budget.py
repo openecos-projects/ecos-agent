@@ -202,6 +202,68 @@ def _compact_diagnostic_summary_p0(raw: dict, max_summary_bytes: int) -> dict:
     }
 
 
+_MAX_SAFE_INT = 9_007_199_254_740_991
+
+
+def _is_safe_int(value: object) -> bool:
+    return type(value) is int and -_MAX_SAFE_INT <= value <= _MAX_SAFE_INT
+
+
+def _sanitize_numeric_facts_bp(
+    raw_facts: object,
+    base_card: dict,
+    max_bytes: int = REPAIR_CARD_BUDGET_BYTES,
+) -> dict[str, int] | None:
+    """Validate & bound numeric_facts_bp to strict JS safe integers on BOTH fast & compact paths."""
+    if not isinstance(raw_facts, dict):
+        return None
+    bounded: dict[str, int] = {}
+    for k, v in raw_facts.items():
+        if len(bounded) >= MAX_NUMERIC_FACTS_BP:
+            break
+        if isinstance(k, str) and len(k) <= 64 and len(k.encode("utf-8")) <= 64 and _is_safe_int(v):
+            next_bounded = {**bounded, k: v}
+            if (
+                len(json_text({**base_card, "numeric_facts_bp": next_bounded}).encode("utf-8"))
+                > max_bytes
+            ):
+                break
+            bounded[k] = v
+    return bounded or None
+
+
+def _normalize_remediation_card(
+    raw: dict,
+    max_bytes: int = REPAIR_CARD_BUDGET_BYTES,
+) -> dict:
+    card: dict = {}
+    for k, v in raw.items():
+        if k == "numeric_facts_bp":
+            continue
+        if k == "target_bp" and not _is_safe_int(v):
+            continue
+        card[k] = v
+    if "numeric_facts_bp" in raw:
+        bounded = _sanitize_numeric_facts_bp(raw["numeric_facts_bp"], card, max_bytes)
+        if bounded is not None:
+            card["numeric_facts_bp"] = bounded
+    return card
+
+
+def _normalize_remediation_payload(value: object) -> object:
+    if not isinstance(value, dict):
+        return value
+    has_card = isinstance(value.get("repair_card"), dict) or isinstance(value.get("action"), dict)
+    if not has_card:
+        return value
+    out = dict(value)
+    if isinstance(value.get("repair_card"), dict):
+        out["repair_card"] = _normalize_remediation_card(value["repair_card"])
+    if isinstance(value.get("action"), dict):
+        out["action"] = _normalize_remediation_card(value["action"])
+    return out
+
+
 def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES) -> dict:
     card: dict = {}
     for key in (
@@ -217,6 +279,8 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
     ):
         if key not in raw or raw[key] is None:
             continue
+        if key == "target_bp" and not _is_safe_int(raw[key]):
+            continue
         val = _clip_utf8(raw[key], 64) if isinstance(raw[key], str) else raw[key]
         if len(json_text({**card, key: val}).encode("utf-8")) <= max_bytes:
             card[key] = val
@@ -229,28 +293,9 @@ def _compact_repair_card_p0(raw: dict, max_bytes: int = REPAIR_CARD_BUDGET_BYTES
                     card["label"] = clipped
                 break
             limit = (limit // 2) - 1
-    if isinstance(raw.get("numeric_facts_bp"), dict):
-        bounded: dict[str, int] = {}
-        max_safe_int = 9_007_199_254_740_991
-        for k, v in raw["numeric_facts_bp"].items():
-            if len(bounded) >= MAX_NUMERIC_FACTS_BP:
-                break
-            if (
-                isinstance(k, str)
-                and len(k) <= 64
-                and len(k.encode("utf-8")) <= 64
-                and type(v) is int
-                and -max_safe_int <= v <= max_safe_int
-            ):
-                next_bounded = {**bounded, k: v}
-                if (
-                    len(json_text({**card, "numeric_facts_bp": next_bounded}).encode("utf-8"))
-                    > max_bytes
-                ):
-                    break
-                bounded[k] = v
-        if bounded:
-            card["numeric_facts_bp"] = bounded
+    bounded = _sanitize_numeric_facts_bp(raw.get("numeric_facts_bp"), card, max_bytes)
+    if bounded is not None:
+        card["numeric_facts_bp"] = bounded
     return card
 
 
@@ -329,19 +374,27 @@ class OutputBudgeter:
         return len(json_text(response).encode("utf-8")) + 25 <= self.max_bytes  # stdio framing
 
     def encode(self, value: object) -> str:
-        serialized = json_text(value)
+        # F15: Enforce numeric remediation constraints BEFORE fast-path return so both uncompacted
+        # and compacted serializations apply identical safe-integer validation.
+        normalized = _normalize_remediation_payload(value)
+        serialized = json_text(normalized)
         raw = serialized.encode("utf-8")
-        # P0-10 / ADR-D3: Enforce ALL tiered sub-budgets (P1 <= 1,968 B, P2 <= 1,024 B) AND <= 5,000 B business
-        # payload cap AND <= maxBytes dual-payload wire frame before taking the fast path!
-        if not _exceeds_tier_budgets(value) and self.fits_wire_budget(
-            serialized, value if isinstance(value, dict) else None
+        # P0-10 / ADR-D3 / F15: Enforce ALL tiered sub-budgets against BOTH raw & normalized
+        # payloads (so oversized cards still emit `truncated: True`), while returning the
+        # sanitized remediation payload on the fast path!
+        if (
+            not _exceeds_tier_budgets(value)
+            and not _exceeds_tier_budgets(normalized)
+            and self.fits_wire_budget(
+                serialized, normalized if isinstance(normalized, dict) else None
+            )
         ):
             return serialized
 
         # P0-10 / ADR-D3 / R6-09: NEVER emit truncated broken JSON string previews (`raw[:lo]`).
         # Allocate mandatory P0 fields FIRST (schema-valid ecos_error, then repair_card/action,
         # then clipped scalar identity, then optional ecos_error.diagnostic) strictly <= P0_BUDGET_BYTES (1,536 B).
-        src = value if isinstance(value, dict) else {}
+        src = normalized if isinstance(normalized, dict) else {}
         p0: dict = {
             "truncated": True,
             "original_bytes": len(raw),
