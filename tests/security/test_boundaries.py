@@ -217,3 +217,43 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
         "safe_pos": 9007199254740991,
         "safe_neg": -9007199254740991,
     }
+
+    # R10-12: Non-JSON floats (1e400 / inf) and huge ints (10**5000) never raise during raw check
+    non_json_out = json.loads(
+        budgeter.encode(
+            {"repair_card": {"numeric_facts_bp": {"x": float("inf"), "huge": 10**5000, "valid": 3}}}
+        )
+    )
+    assert non_json_out["repair_card"]["numeric_facts_bp"] == {"valid": 3}
+
+    # R10-12: Valid-JSON oversized card reports exact raw original_bytes & retains valid facts
+    oversized_valid = {
+        "repair_card": {
+            "action_id": "act_big",
+            "numeric_facts_bp": {f"fact_{i:02d}_{'k' * 24}": i + 1 for i in range(16)},
+        }
+    }
+    raw_len = len(
+        json.dumps(oversized_valid, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    assert raw_len > 512
+    enc_big = json.loads(budgeter.encode(oversized_valid))
+    assert enc_big["truncated"] is True
+    assert enc_big["original_bytes"] == raw_len
+    assert len(enc_big["repair_card"]["numeric_facts_bp"]) > 0
+
+    mixed_invalid = {
+        "repair_card": {
+            "action_id": "act_mixed",
+            "numeric_facts_bp": {
+                **{f"bad_{i:02d}": "x" * 40 for i in range(18)},
+                "valid_keep": 7,
+            },
+        }
+    }
+    enc_mixed = json.loads(budgeter.encode(mixed_invalid))
+    assert enc_mixed["truncated"] is True
+    assert enc_mixed["original_bytes"] == len(
+        json.dumps(mixed_invalid, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    assert enc_mixed["repair_card"]["numeric_facts_bp"] == {"valid_keep": 7}

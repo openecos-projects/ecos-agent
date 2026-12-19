@@ -209,12 +209,24 @@ def _is_safe_int(value: object) -> bool:
     return type(value) is int and -_MAX_SAFE_INT <= value <= _MAX_SAFE_INT
 
 
+def _safe_json_bytes(value: object) -> int | None:
+    """Measure UTF-8 JSON bytes without raising on non-JSON numbers (e.g. 1e400, 10**5000)."""
+    try:
+        return len(json_text(value).encode("utf-8"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _sanitize_numeric_facts_bp(
     raw_facts: object,
     base_card: dict,
-    max_bytes: int = REPAIR_CARD_BUDGET_BYTES,
+    max_bytes: int | None = REPAIR_CARD_BUDGET_BYTES,
 ) -> dict[str, int] | None:
-    """Validate & bound numeric_facts_bp to strict JS safe integers on BOTH fast & compact paths."""
+    """Validate strict JS safe integers and <= 64 UTF-8 byte keys up to MAX_NUMERIC_FACTS_BP.
+
+    When ``max_bytes`` is provided (compaction path), retain every valid fact that fits inside
+    the byte budget without letting a longer key block smaller valid facts (R10-12).
+    """
     if not isinstance(raw_facts, dict):
         return None
     bounded: dict[str, int] = {}
@@ -222,19 +234,18 @@ def _sanitize_numeric_facts_bp(
         if len(bounded) >= MAX_NUMERIC_FACTS_BP:
             break
         if isinstance(k, str) and len(k) <= 64 and len(k.encode("utf-8")) <= 64 and _is_safe_int(v):
-            next_bounded = {**bounded, k: v}
-            if (
-                len(json_text({**base_card, "numeric_facts_bp": next_bounded}).encode("utf-8"))
-                > max_bytes
-            ):
-                break
+            if max_bytes is not None:
+                next_bounded = {**bounded, k: v}
+                next_size = _safe_json_bytes({**base_card, "numeric_facts_bp": next_bounded})
+                if next_size is None or next_size > max_bytes:
+                    continue
             bounded[k] = v
     return bounded or None
 
 
 def _normalize_remediation_card(
     raw: dict,
-    max_bytes: int = REPAIR_CARD_BUDGET_BYTES,
+    max_bytes: int | None = None,
 ) -> dict:
     card: dict = {}
     for k, v in raw.items():
@@ -258,9 +269,9 @@ def _normalize_remediation_payload(value: object) -> object:
         return value
     out = dict(value)
     if isinstance(value.get("repair_card"), dict):
-        out["repair_card"] = _normalize_remediation_card(value["repair_card"])
+        out["repair_card"] = _normalize_remediation_card(value["repair_card"], None)
     if isinstance(value.get("action"), dict):
-        out["action"] = _normalize_remediation_card(value["action"])
+        out["action"] = _normalize_remediation_card(value["action"], None)
     return out
 
 
@@ -320,28 +331,33 @@ def _compact_facts_p1(raw: dict, max_bytes: int = P1_BUDGET_BYTES) -> dict:
 def _exceeds_tier_budgets(value: object) -> bool:
     if not isinstance(value, dict):
         return False
-    # P0-10 / ADR-D3: Enforce RepairCard/action <= 512 B AND combined P0 fields <= 1,536 B!
+    # P0-10 / ADR-D3 / R10-12: Enforce RepairCard/action <= 512 B AND combined P0 <= 1,536 B
+    # using _safe_json_bytes so invalid remediation numbers (1e400, 10**5000) never raise.
     if "repair_card" in value and value["repair_card"] is not None:
-        if len(json_text(value["repair_card"]).encode("utf-8")) > REPAIR_CARD_BUDGET_BYTES:
+        card_bytes = _safe_json_bytes(value["repair_card"])
+        if card_bytes is not None and card_bytes > REPAIR_CARD_BUDGET_BYTES:
             return True
     if "action" in value and value["action"] is not None:
-        if len(json_text(value["action"]).encode("utf-8")) > REPAIR_CARD_BUDGET_BYTES:
+        action_bytes = _safe_json_bytes(value["action"])
+        if action_bytes is not None and action_bytes > REPAIR_CARD_BUDGET_BYTES:
             return True
     p0_slice = {k: value[k] for k in _P0_KEYS if k in value and value[k] is not None}
-    if p0_slice and len(json_text(p0_slice).encode("utf-8")) > P0_BUDGET_BYTES:
-        return True
+    if p0_slice:
+        p0_bytes = _safe_json_bytes(p0_slice)
+        if p0_bytes is not None and p0_bytes > P0_BUDGET_BYTES:
+            return True
     p1_bytes = 0
     if "summary" in value and value["summary"] is not None:
-        p1_bytes += len(json_text(value["summary"]).encode("utf-8"))
+        p1_bytes += _safe_json_bytes(value["summary"]) or 0
     if "facts" in value and value["facts"] is not None:
-        p1_bytes += len(json_text(value["facts"]).encode("utf-8"))
+        p1_bytes += _safe_json_bytes(value["facts"]) or 0
     if p1_bytes > P1_BUDGET_BYTES:
         return True
     p2_bytes = 0
     if "evidence" in value and value["evidence"] is not None:
-        p2_bytes += len(json_text(value["evidence"]).encode("utf-8"))
+        p2_bytes += _safe_json_bytes(value["evidence"]) or 0
     if "repro_ref" in value and value["repro_ref"] is not None:
-        p2_bytes += len(json_text(value["repro_ref"]).encode("utf-8"))
+        p2_bytes += _safe_json_bytes(value["repro_ref"]) or 0
     if p2_bytes > P2_BUDGET_BYTES:
         return True
     return False
@@ -374,14 +390,13 @@ class OutputBudgeter:
         return len(json_text(response).encode("utf-8")) + 25 <= self.max_bytes  # stdio framing
 
     def encode(self, value: object) -> str:
-        # F15: Enforce numeric remediation constraints BEFORE fast-path return so both uncompacted
-        # and compacted serializations apply identical safe-integer validation.
+        # R10-12: Measure raw serializable payload bytes BEFORE remediation sanitization so
+        # `original_bytes` accurately reflects valid-JSON oversized inputs, while non-JSON
+        # remediation numbers (e.g. 1e400, 10**5000) never raise prior to sanitization.
+        raw_bytes = _safe_json_bytes(value)
         normalized = _normalize_remediation_payload(value)
         serialized = json_text(normalized)
-        raw = serialized.encode("utf-8")
-        # P0-10 / ADR-D3 / F15: Enforce ALL tiered sub-budgets against BOTH raw & normalized
-        # payloads (so oversized cards still emit `truncated: True`), while returning the
-        # sanitized remediation payload on the fast path!
+        normalized_bytes = len(serialized.encode("utf-8"))
         if (
             not _exceeds_tier_budgets(value)
             and not _exceeds_tier_budgets(normalized)
@@ -397,7 +412,7 @@ class OutputBudgeter:
         src = normalized if isinstance(normalized, dict) else {}
         p0: dict = {
             "truncated": True,
-            "original_bytes": len(raw),
+            "original_bytes": raw_bytes if raw_bytes is not None else normalized_bytes,
             "max_bytes": self.max_bytes,
         }
 

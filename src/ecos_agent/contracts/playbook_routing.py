@@ -52,7 +52,8 @@ def route_diagnostic(
     """Resolve a canonical DiagnosticRecord v2 to a verified Playbook or fail-closed circuit-breaker halt."""
     code = str(record.get("code") or "")
     category = str(record.get("category") or "")
-    producer = record.get("producer") if isinstance(record.get("producer"), Mapping) else {}
+    raw_producer = record.get("producer")
+    producer: Mapping[str, Any] = raw_producer if isinstance(raw_producer, Mapping) else {}
     rule_maturity = str(producer.get("rule_maturity") or "canonical")
 
     # Deterministic tool crashes ALWAYS trip the 0-retry circuit breaker (`stopped_tool_defect`).
