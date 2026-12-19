@@ -59,7 +59,7 @@ def _drop_malformed_dict_keys(
     overwrite validated remediation fields. Preserves cyclic values inside ``action`` /
     ``repair_card`` so remediation normalization drops those invalid fields cleanly.
     """
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:
@@ -109,7 +109,7 @@ def _drop_malformed_dict_keys(
 def _strip_surrogates_tree(value: object, _active: set[int] | None = None) -> object:
     if isinstance(value, str):
         return value if _is_valid_utf8_str(value) else _strip_surrogates(value)
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         active = _active if _active is not None else set()
         oid = id(value)
         if oid in active:

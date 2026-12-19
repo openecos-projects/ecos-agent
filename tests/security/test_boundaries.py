@@ -328,3 +328,18 @@ def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
     }
     root_cyc["self"] = root_cyc
     assert json.loads(budgeter.encode(root_cyc)) == {"action": {"target_bp": 7}}
+    # R15-07: Tuple-mediated cyclic payloads (outer and inside remediation cards) never raise
+    tuple_root_cyc: dict[str, object] = {"action": {"target_bp": 7}}
+    tuple_root_cyc["nested"] = (tuple_root_cyc,)
+    assert json.loads(budgeter.encode(tuple_root_cyc)) == {
+        "action": {"target_bp": 7},
+        "nested": [],
+    }
+    card_tuple_cyc: dict[str, object] = {"action": {"target_bp": 7, "loop": (cyc,)}}
+    assert json.loads(budgeter.encode(card_tuple_cyc)) == {"action": {"target_bp": 7}}
+    # Shared non-cyclic tuples remain preserved
+    shared_tup = (1, 2)
+    assert json.loads(budgeter.encode({"a": shared_tup, "b": shared_tup})) == {
+        "a": [1, 2],
+        "b": [1, 2],
+    }
