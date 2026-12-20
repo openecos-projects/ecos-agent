@@ -10,8 +10,8 @@ with the following priority.
 2. Check the persistent managed tool:ecos-agent installation.
 3. Check the bundled zipapp with a verified Python 3.11 or newer.
 4. Search trusted PATH for ecos-agent and then ecc-mcp.
-5. Offer the managed Linux onedir package for old or offline hosts. Show a
-   diagnostic if it cannot run.
+5. Offer the managed onedir package for Linux x86_64 (glibc >= 2.34) on old
+   or offline hosts. Show a diagnostic if it cannot run.
 
 In development prefer the explicit developer installation or pinned submodule
 before PATH. Never scan the open project for executables. Nix consumers can
