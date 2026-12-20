@@ -50,7 +50,7 @@ def test_layer_direction():
         "protocol": {"protocol", "core", "security", "contracts"},
         "adapters": {"adapters", "runtime", "security", "core", "contracts"},
         "runtime": {"runtime", "security", "core"},
-        "security": {"security", "runtime", "core"},
+        "security": {"security", "core"},
         "knowledge": {"knowledge", "core", "contracts"},
         "sessions": {"sessions", "adapters", "contracts", "security", "runtime", "core"},
     }
@@ -61,9 +61,4 @@ def test_layer_direction():
         for name in imports(path):
             if name.startswith("ecos_agent."):
                 target = name.split(".")[1]
-                assert target in allowed[layer] or target in {
-                    "__version__",
-                    "CONTRACT_VERSION",
-                    "SERVER_NAME",
-                    "MCP_PROTOCOL_VERSIONS",
-                }, (path, name)
+                assert target in allowed[layer], (path, name)

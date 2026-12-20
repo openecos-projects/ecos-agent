@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from ecos_agent.core.errors import BoundaryError
-from ecos_agent.runtime.filesystem import directory_fd, read_bytes, replace_at
+from ecos_agent.security.filesystem import directory_fd, read_bytes, replace_at
 
 
 class PathGuard:

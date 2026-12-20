@@ -3,7 +3,7 @@
 from typing import TypedDict
 from uuid import uuid4
 
-from ecos_agent import CONTRACT_VERSION, __version__
+from ecos_agent.contracts.metadata import CONTRACT_VERSION, __version__
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 

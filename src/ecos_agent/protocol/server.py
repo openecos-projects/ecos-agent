@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ecos_agent import MCP_PROTOCOL_VERSIONS, SERVER_NAME, __version__
+from ecos_agent.contracts.metadata import MCP_PROTOCOL_VERSIONS, SERVER_NAME, __version__
 from ecos_agent.protocol.jsonrpc import RpcError
 from ecos_agent.protocol.registry import Registry
 

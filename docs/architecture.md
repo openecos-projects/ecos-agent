@@ -21,18 +21,19 @@
 
 ## Dependency rules
 
-| Layer | Responsibilities and allowed direction |
+| Layer | Components and responsibilities |
 | --- | --- |
-| core | Standard library, shared values, typed errors, context, profiles and ports |
-| contracts | Load packaged JSON, export exact bytes and validate inputs using core types |
-| protocol | JSON-RPC lifecycle, registry and framing using contracts, core and security |
-| security and runtime | Workspace boundaries, policies, environment, process execution, discovery and launch |
-| adapters | Implement backend, frontend, RTL and cloud operations without importing protocol |
-| knowledge | Load exact Markdown bytes in manifest order and expose resource and prompt pairs |
-| sessions | Route bounded independent tuning or an explicitly injected delegated owner |
-| cli and bootstrap | Select transports, discover capabilities and connect concrete providers |
+| L0 | `core` owns shared values, typed errors, context, profiles and ports |
+| L1 | `contracts` owns schemas, manifest metadata and routing. `security` owns guarded file access, environment policy, redaction and wire budgets |
+| L2 | `knowledge` loads playbooks. `protocol` serves JSON-RPC. `runtime` discovers and launches processes and resolves projects |
+| L3 | `adapters` implements backend, frontend, RTL and cloud operations independently of the protocol |
+| L4 | `__init__` and `__main__` expose the CLI. `cli` uses `bootstrap` and the session worker. `bootstrap` binds providers and `sessions` orchestrates tuning with concrete adapters |
 
-The AST checks in tests/contract enforce import direction and runtime independence.
+Components import only lower layers and their own modules. L4 also allows the
+entrypoint and composition links shown above. Both the module and component
+graphs must be acyclic. The AST checks in `tests/architecture` include local
+and type-only imports. `tests/contract` also checks runtime independence.
+
 Engine command arguments are lists. ECC paths resolve in order from --ecc-bin,
 ECOS_ECC_BIN and trusted PATH. A missing backend leaves the core catalog visible.
 Individual backend operations then report an actionable availability error.

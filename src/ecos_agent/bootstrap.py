@@ -4,7 +4,6 @@ import argparse
 import os
 from pathlib import Path
 
-from ecos_agent import MCP_PROTOCOL_VERSIONS
 from ecos_agent.adapters.cloud.client import CloudClient
 from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.adapters.ecc_backend.area import area_estimate, pdk_inspect
@@ -19,6 +18,7 @@ from ecos_agent.adapters.ecc_frontend.capabilities import bindings as frontend_b
 from ecos_agent.adapters.ecc_frontend.client import FrontendCliProvider
 from ecos_agent.adapters.rtl.fastcheck import fastcheck
 from ecos_agent.contracts.catalog import profile
+from ecos_agent.contracts.metadata import MCP_PROTOCOL_VERSIONS
 from ecos_agent.core.capabilities import profiles
 from ecos_agent.core.context import ExecutionContext
 from ecos_agent.core.models import Arguments
