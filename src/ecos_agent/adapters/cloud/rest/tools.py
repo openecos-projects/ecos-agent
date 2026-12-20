@@ -8,7 +8,7 @@ from ecos_agent.adapters.cloud.client import CloudClient, CloudHTTPError
 from ecos_agent.adapters.cloud.rest import geometry as geometry
 from ecos_agent.adapters.cloud.rest import waveform as waveform
 from ecos_agent.adapters.cloud.rest.jobs import latest_job_id
-from ecos_agent.adapters.cloud.rest.runtime import compact_runtime
+from ecos_agent.adapters.cloud.rest.runtime import compact_capabilities, compact_diagnostics
 from ecos_agent.adapters.ecc_backend.diagnostics import (
     attach_sta_attribution,
     log_mode,
@@ -55,10 +55,10 @@ class CloudTools:
         self.policy = policy
 
     def capabilities(self, _args: Arguments) -> object:
-        return {
-            "user": self.client.request("GET", "/api/auth/me"),
-            "runtime": compact_runtime(self.client.request("GET", "/api/system/runtime")),
-        }
+        return compact_capabilities(
+            self.client.request("GET", "/api/auth/me"),
+            self.client.request("GET", "/api/system/runtime"),
+        )
 
     def list_projects(self, _args: Arguments) -> object:
         return self.client.request("GET", "/api/projects")
@@ -103,6 +103,7 @@ class CloudTools:
         result = self.client.request("GET", _workspace(args) + "/diagnostics", query=query)
         if isinstance(result, dict):
             attach_sta_attribution(result, limit=args.get("maxCriticalPaths", 5))
+            return compact_diagnostics(result)
         return result
 
     def read_report(self, args: Arguments) -> object:
