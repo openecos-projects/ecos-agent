@@ -66,6 +66,25 @@ def test_plan_space_accepts_scope_metadata_variants(scope):
     ]
 
 
+def test_plan_space_supports_high_leverage_ics55_knobs():
+    catalog = [
+        {"param": "synthesis.strategy", "choices": ["BALANCE 2", "DELAY 6", "AREA 2"], "value": "BALANCE 2"},
+        {"param": "place.cell_padding_sites", "step_scoped": True, "applies_to": "placement", "range": [0, 4], "value": 0},
+        {"param": "place.routability_opt_flag", "step_scoped": True, "applies_to": "placement", "value": False},
+        {"param": "timing_opt.hold_margin", "range": [0.05, 0.2], "value": 0.12},
+        {"param": "qor.profile", "choices": ["balanced", "timing_critical", "low_power"], "value": "balanced"},
+    ]
+    steps = dict.fromkeys(["synthesis", "placement", "cts", "timing_optimization", "sta"])
+    planned = plan_space(catalog, steps, {}, {})
+    assert {"placement:place.cell_padding_sites": 1} in planned
+    assert {"placement:place.routability_opt_flag": "true"} in planned
+    assert {"synthesis.strategy": "DELAY 6"} in planned
+    assert {"timing_opt.hold_margin": 0.14} in planned
+    assert {"qor.profile": "timing_critical"} in planned
+    assert {"synthesis.strategy": "BALANCE 2"} not in planned
+    assert {"synthesis.strategy": "AREA 6"} not in planned
+
+
 @pytest.mark.parametrize(
     "args",
     [

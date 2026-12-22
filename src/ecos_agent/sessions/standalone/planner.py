@@ -8,6 +8,12 @@ _GRID = {
     "floorplan.core_util": ("pre_floorplan", (0.45, 0.5, 0.55, 0.6, 0.4, 0.35)),
     "placement:place.target_density": ("placement", (0.55, 0.6, 0.65, 0.5, 0.7, 0.45)),
     "cts.skew_bound": ("cts", (0.06, 0.07, 0.09, 0.1, 0.05, 0.08)),
+    "cts.max_fanout": ("cts", (8, 6, 12, 10, 16, 4)),
+    "placement:place.cell_padding_sites": ("placement", (1, 2, 0)),
+    "placement:place.routability_opt_flag": ("placement", ("true", "false")),
+    "synthesis.strategy": ("synthesis", ("BALANCE 2", "DELAY 6", "AREA 2", "AREA 6")),
+    "timing_opt.hold_margin": ("timing_optimization", (0.12, 0.14, 0.16, 0.08, 0.18, 0.06)),
+    "qor.profile": ("synthesis", ("balanced", "timing_critical", "area_optimized", "low_power")),
 }
 
 
@@ -33,12 +39,30 @@ def _current_value(row: dict) -> object:
     current = row.get("value")
     if current is None:
         current = row.get("current_value")
+    if isinstance(current, bool):
+        return "true" if current else "false"
     if isinstance(current, str):
+        lower = current.strip().lower()
+        if lower in {"true", "false"}:
+            return lower
         try:
             return float(current)
         except ValueError:
             pass
     return current
+
+
+def _within_constraints(row: dict, value: object) -> bool:
+    choices_meta = row.get("choices")
+    if isinstance(choices_meta, list) and choices_meta and value not in choices_meta:
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        bounds = row.get("range")
+        if isinstance(bounds, list) and len(bounds) >= 2:
+            lower, upper = bounds[:2]
+            if (lower is not None and value < lower) or (upper is not None and value > upper):
+                return False
+    return True
 
 
 def plan_space(catalog: object, steps: dict, args: Arguments, diagnosis: object) -> list[dict]:
@@ -58,17 +82,17 @@ def plan_space(catalog: object, steps: dict, args: Arguments, diagnosis: object)
     elif "interconnect_dominated" in categories:
         keys.insert(0, keys.pop(1))
     choices = []
-    for i in range(6):
+    max_len = max(len(values) for _, values in _GRID.values())
+    for i in range(max_len):
         for key in keys:
             owner, values = _GRID[key]
+            if i >= len(values):
+                continue
             if key not in rows or owner not in names[names.index(start) : names.index(end) + 1]:
                 continue
             value = values[i]
-            bounds = rows[key].get("range")
-            if isinstance(bounds, list) and len(bounds) >= 2:
-                lower, upper = bounds[:2]
-                if (lower is not None and value < lower) or (upper is not None and value > upper):
-                    continue
+            if not _within_constraints(rows[key], value):
+                continue
             if value != _current_value(rows[key]):
                 choices.append({key: value})
     if not choices:
