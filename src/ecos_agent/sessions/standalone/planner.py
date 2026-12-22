@@ -5,14 +5,16 @@ from ecos_agent.core.models import Arguments
 from ecos_agent.sessions.standalone.managed import select
 
 _GRID = {
-    "floorplan.core_util": ("pre_floorplan", (0.45, 0.5, 0.55, 0.6, 0.4, 0.35)),
-    "placement:place.target_density": ("placement", (0.55, 0.6, 0.65, 0.5, 0.7, 0.45)),
-    "cts.skew_bound": ("cts", (0.06, 0.07, 0.09, 0.1, 0.05, 0.08)),
-    "cts.max_fanout": ("cts", (8, 6, 12, 10, 16, 4)),
+    "floorplan.core_util": ("pre_floorplan", (0.55, 0.5, 0.6, 0.45, 0.42, 0.65)),
+    "placement:place.target_density": ("placement", (0.65, 0.6, 0.7, 0.55, 0.52, 0.75)),
+    "timing_opt.hold_margin": ("timing_optimization", (0.05, 0.08, 0.1, 0.14, 0.16, 0.12)),
+    "cts.skew_bound": ("cts", (0.06, 0.05, 0.08, 0.04, 0.07, 0.1)),
+    "cts.max_fanout": ("cts", (16, 12, 24, 32, 8, 20)),
     "placement:place.cell_padding_sites": ("placement", (1, 2, 0)),
-    "placement:place.routability_opt_flag": ("placement", ("true", "false")),
-    "synthesis.strategy": ("synthesis", ("BALANCE 2", "DELAY 6", "AREA 2", "AREA 6")),
-    "timing_opt.hold_margin": ("timing_optimization", (0.12, 0.14, 0.16, 0.08, 0.18, 0.06)),
+    "placement:place.routability_opt_flag": ("placement", (1, 0)),
+    "placement:place.timing_objective_lane": ("placement", ("timing_slew_cap", "timing_only")),
+    "synthesis.strategy": ("synthesis", ("DELAY 4", "AREA 2", "DELAY 6", "AREA 6")),
+    "route.RT.-enable_timing": ("routing", ("1", "0")),
     "qor.profile": ("synthesis", ("balanced", "timing_critical", "area_optimized", "low_power")),
 }
 
@@ -40,7 +42,9 @@ def _current_value(row: dict) -> object:
     if current is None:
         current = row.get("current_value")
     if isinstance(current, bool):
-        return "true" if current else "false"
+        if row.get("type") == "bool":
+            return "true" if current else "false"
+        return int(current)
     if isinstance(current, str):
         lower = current.strip().lower()
         if lower in {"true", "false"}:

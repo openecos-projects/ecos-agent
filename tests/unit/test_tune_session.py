@@ -34,13 +34,13 @@ def test_plan_space_filters_real_catalog_records():
     ]
     steps = dict.fromkeys(["synthesis", "placement", "cts", "sta"])
     assert plan_space(catalog, steps, {}, {}) == [
-        {"placement:place.target_density": 0.55},
         {"cts.skew_bound": 0.06},
         {"placement:place.target_density": 0.6},
-        {"cts.skew_bound": 0.07},
-        {"cts.skew_bound": 0.09},
-        {"cts.skew_bound": 0.1},
         {"cts.skew_bound": 0.05},
+        {"placement:place.target_density": 0.55},
+        {"cts.skew_bound": 0.04},
+        {"cts.skew_bound": 0.07},
+        {"cts.skew_bound": 0.1},
     ]
 
 
@@ -62,26 +62,32 @@ def test_plan_space_accepts_scope_metadata_variants(scope):
     }
     steps = dict.fromkeys(["synthesis", "placement", "sta"])
     assert plan_space([row], steps, {}, {}) == [
-        {"placement:place.target_density": value} for value in (0.6, 0.65, 0.5, 0.7, 0.45)
+        {"placement:place.target_density": value} for value in (0.65, 0.6, 0.7, 0.52, 0.75)
     ]
 
 
 def test_plan_space_supports_high_leverage_ics55_knobs():
     catalog = [
-        {"param": "synthesis.strategy", "choices": ["BALANCE 2", "DELAY 6", "AREA 2"], "value": "BALANCE 2"},
+        {"param": "synthesis.strategy", "choices": ["DELAY 4", "DELAY 6", "AREA 2"], "value": "DELAY 4"},
         {"param": "place.cell_padding_sites", "step_scoped": True, "applies_to": "placement", "range": [0, 4], "value": 0},
-        {"param": "place.routability_opt_flag", "step_scoped": True, "applies_to": "placement", "value": False},
-        {"param": "timing_opt.hold_margin", "range": [0.05, 0.2], "value": 0.12},
+        {"param": "place.routability_opt_flag", "step_scoped": True, "applies_to": "placement", "type": "int", "value": 0},
+        {"param": "place.timing_objective_lane", "step_scoped": True, "applies_to": "placement", "value": "timing_only"},
+        {"param": "timing_opt.hold_margin", "range": [0.05, 0.2], "value": 0.1},
+        {"param": "route.RT.-enable_timing", "choices": ["0", "1"], "value": "0"},
         {"param": "qor.profile", "choices": ["balanced", "timing_critical", "low_power"], "value": "balanced"},
     ]
-    steps = dict.fromkeys(["synthesis", "placement", "cts", "timing_optimization", "sta"])
+    steps = dict.fromkeys(["synthesis", "placement", "cts", "timing_optimization", "routing", "sta"])
     planned = plan_space(catalog, steps, {}, {})
     assert {"placement:place.cell_padding_sites": 1} in planned
-    assert {"placement:place.routability_opt_flag": "true"} in planned
+    assert {"placement:place.routability_opt_flag": 1} in planned
+    assert {"placement:place.timing_objective_lane": "timing_slew_cap"} in planned
+    assert {"synthesis.strategy": "AREA 2"} in planned
     assert {"synthesis.strategy": "DELAY 6"} in planned
+    assert {"timing_opt.hold_margin": 0.05} in planned
     assert {"timing_opt.hold_margin": 0.14} in planned
+    assert {"route.RT.-enable_timing": "1"} in planned
     assert {"qor.profile": "timing_critical"} in planned
-    assert {"synthesis.strategy": "BALANCE 2"} not in planned
+    assert {"synthesis.strategy": "DELAY 4"} not in planned
     assert {"synthesis.strategy": "AREA 6"} not in planned
 
 
