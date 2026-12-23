@@ -23,15 +23,28 @@ def make_pdk(root: Path):
 
     put("VERSION", "ics55-v2\n")
     put("prtech/techLEF/N551P6M_ecos.lef", "VERSION 5.8 ;\n")
+    # Workspace creation checks the ICS55 9T standard profile before forking.
+    standard_corners = (
+        "ss_v1p08_125c",
+        "ss_v1p08_-40c",
+        "tt_v1p2_25c",
+        "ff_v1p32_-40c",
+        "ff_v1p32_125c",
+    )
     for vt in ("SVT", "LVT", "HVT"):
         prefix = f"IP/STD_cell/ICsprout55_SC9T_BASIC_{vt}"
         cell = f"ICsprout55_9T{vt}"
         put(f"{prefix}/lef/{cell}_basic.lef", "VERSION 5.8 ;\n")
-        put(f"{prefix}/liberty/{cell}_ss_v1p08_125c_basic_nldm.lib", "library(test) { }\n")
+        for corner in standard_corners:
+            put(f"{prefix}/liberty/{cell}_{corner}_basic_nldm.lib", "library(test) { }\n")
         put(f"{prefix}/gds/{cell}_basic.gds")
     for name in ("IC055L_GPIO3P3V_CDG_6M_0901", "IC055L_PAD_1P6M_5IM_T4M2"):
         put(f"IP/IO/gds/{name}.gds")
     put("techfile/icsprout55.layermap")
+    put("techfile/itf/ICsprout55_lefdef.map")
+    for rc in ("TYP", "RCbest", "RCworst", "Cbest", "Cworst"):
+        put(f"techfile/itf/ICsprout55_{rc}.itf")
+        put(f"techfile/signoff/ICsprout55_{rc}.captab")
 
 
 def test_real_ecc_fork(tmp_path, monkeypatch):
