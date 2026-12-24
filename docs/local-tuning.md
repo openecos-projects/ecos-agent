@@ -1,10 +1,28 @@
 # Standalone ECC tuning
 
-Start a local MCP server for a registered project with
-`ecos-agent mcp --mode local --project /path/to/project --policy candidate`.
-Use `ecc_workspace_status` and `ecc_diagnose` to identify a workspace and
-its quality blockers. The following `ecc_tune_session` example asks for
-at least 30 ps of hold slack within a two-hour total budget.
+[简体中文](local-tuning.cn.md) · [MCP tool reference](mcp-tools.md)
+
+## Start from a registered workspace
+
+Launch the local MCP server with a trusted project directory.
+
+```bash
+ecos-agent mcp --mode local --project /path/to/project --policy candidate
+```
+
+Use the following tool calls in your MCP client. Replace `baseline` throughout
+with the exact workspace ID from the first call.
+
+| Tool | Arguments | What to check |
+| --- | --- | --- |
+| `ecc_project_info` | `{}` | Find the source workspace and any project `specTargets`. |
+| `ecc_workspace_status` | `{"workspaceId":"baseline"}` | Check completed, failed and pending steps. |
+| `ecc_diagnose` | `{"workspaceId":"baseline"}` | Investigate failures. Resolve a blocked preflight or a halted circuit breaker before tuning. |
+
+Pass the following arguments to `ecc_tune_session`. This example asks for
+at least 30 ps of hold slack in up to two rounds, one candidate per round,
+with a two-hour budget for the whole session. Explicit targets override
+matching project targets. Other supported project targets still apply.
 
 ```json
 {
@@ -19,12 +37,20 @@ at least 30 ps of hold slack within a two-hour total budget.
 }
 ```
 
-Use `{"action":"status","sessionId":"<sessionId>"}` to check progress.
-After a disconnect, list sessions by workspace before submitting another start.
-The worker runs independently of polling. In `step_approval` mode the host
-runs the approved candidates with `ecc_candidate_run`. The optional
-`ECC_TUNE_PLANNER_BIN` selects indices from a validated shortlist in later
-rounds. The deterministic planner needs no model credentials. Studio,
+The worker runs independently of polling. Save the returned `sessionId`
+and substitute it for `<sessionId>` in later `ecc_tune_session` calls.
+
+| Task | Arguments | Minimum policy |
+| --- | --- | --- |
+| Check progress | `{"action":"status","sessionId":"<sessionId>"}` | `read-only` |
+| Recover after a disconnect, before retrying `start` | `{"action":"list","workspaceId":"baseline"}` | `read-only` |
+| Request cancellation | `{"action":"cancel","sessionId":"<sessionId>"}` | `candidate` |
+
+`deterministic` needs no model credentials. With `step_approval`, the host
+calls `ecc_candidate_run` for approved candidates. To start in `managed_llm`
+mode, set `ECC_TUNE_PLANNER_BIN` to an executable. In later rounds it selects
+indices from a validated shortlist. The default `auto` mode uses the local
+order when the executable is absent or its selection is invalid. Studio,
 delegated and cloud sessions remain with their existing owners.
 
 ## Trial selection
@@ -47,6 +73,10 @@ delegated and cloud sessions remain with their existing owners.
   measured geometry indicates a conflict with the area budget. A pre-route
   warning alone never prunes a candidate. Stage pruning uses the explicit
   area cap and the committed floorplan.
+* For example, a congested design at 0.50 can try 0.45 if the area budget
+  permits. Only if that point is retained and congestion persists can a
+  later round try 0.40. Inspect `decision.coreUtilization` for the action
+  and reason. A negative setup slack alone leaves utilization unchanged.
 * Hold deficits prioritize additional repair margin. Setup, skew, area and
   power trials target mapping, placement and clock-tree parameters. Each
   candidate forks the same baseline and carries forward validated changes.
@@ -105,9 +135,33 @@ external dependencies separately.
 | `bestGoalSatisfied` | A winning candidate met the goals. False when no candidate won. |
 | `lastFailure` and `stopReason` | Execution failure and termination reason, including available step, exit code and redacted reason. |
 | `runtimeCheck` | Whether ECC launcher metadata and a usable public version report were available at session start. |
+| `adoptRequiresConfirmation` | The session leaves adoption to a separate human decision. |
 
-Passing gates must stay closed and newly blocked ECC quality checks prevent
-selection. Reducing the combined DRC, LVS and antenna count takes priority.
+## Review a session before adoption
+
+`status=completed` can mean `wall_limit`, `max_rounds` or `stagnation`.
+Check `stopReason` first. With `baseline_satisfied`, the source passed and
+there is no candidate to adopt. Otherwise, read `improvedOverBaseline` and
+`bestGoalSatisfied` separately. A better result may still miss the goal.
+
+If `bestCandidateWorkspaceId` is present and non-null, substitute its value
+for `<candidateId>` below. Review the comparison and signoff evidence before
+previewing the parameter patch.
+
+| Tool | Arguments | Minimum policy |
+| --- | --- | --- |
+| `ecc_compare_workspaces` | `{"workspaceId":"baseline","otherWorkspaceId":"<candidateId>"}` | `read-only` |
+| `ecc_read_report` | `{"workspaceId":"<candidateId>","report":"signoff"}` | `read-only` |
+| `ecc_candidate_adopt` | `{"workspaceId":"baseline","candidateId":"<candidateId>","dryRun":true}` | `workspace-write` |
+
+The server launched above allows the first two calls. Even a preview needs
+a host authorized for `workspace-write`. Review the returned `sets` and
+`unsets` with the user before applying any changes.
+
+## How the planner ranks candidates
+
+Candidates must preserve passing checks and avoid new ECC quality blockers.
+Reducing the combined DRC, LVS and antenna count takes priority.
 When this count does not fall, an otherwise winning trial with worse negative
 setup or hold slack, more negative TNS or more violations is marked
 `timing_tradeoff`. The next round keeps the previous best point. A trial can
@@ -120,6 +174,8 @@ baseline, a `physical_progress_only` candidate can still guide the next
 congestion trial. Later trials must recover relative to the original source
 before they count as an improvement. A retained search point alone gives
 no basis for adoption.
+
+## Keep runs comparable
 
 Keep the same CPU affinity and thread budget when creating the baseline, running
 it and launching the host. ECC can recompute placement and legalization defaults
@@ -149,8 +205,9 @@ and `post_CTS` must match the expected paths and bindings and remain unchanged
 while queued. RTL and timing source content must match throughout. A completed
 candidate must also match the full set of generated files before ranking.
 
-An improved candidate may still fall short of the goal. The session retains
-the best and failed workspaces. It checks lineage and revision before
+## Inspect retained workspaces
+
+The session retains the best and failed workspaces. It checks lineage and revision before
 cleaning up other evaluated forks, marking them `removed`. Use individual
 `ecc_candidate_create` and `ecc_candidate_run` calls to keep every fork.
 

@@ -1,6 +1,6 @@
 # ecos-agent
 
-[简体中文](README.cn.md) · [Tool reference](docs/mcp-tools.md) · [Security](SECURITY.md) · [Migration](docs/migration-from-ecc.md)
+[简体中文](README.cn.md) · [Local tuning](docs/local-tuning.md) · [Tool reference](docs/mcp-tools.md) · [Security](SECURITY.md) · [Migration](docs/migration-from-ecc.md)
 
 Connect an MCP client to an OpenECOS project or ECC Cloud. Inspect RTL, diagnose
 a failing step, fork a candidate workspace, and compare the result before
@@ -109,10 +109,12 @@ designs in a dedicated OS sandbox. See [policy](docs/security-policy.md) and
 
 ## Local automatic tuning
 
-Use the `candidate` policy for `ecc_tune_session`. Inspect the baseline and
-set measurable targets and a trial budget. A baseline that meets the default
-balanced goals ends the session without a fork. See the
-[standalone tuning guide](docs/local-tuning.md) for examples and results.
+Use `ecc_project_info` to find the baseline workspace ID. Under the `candidate`
+policy, start `ecc_tune_session` with measurable targets and a trial budget.
+The default `balanced` objective skips trials if the baseline already passes.
+Check `stopReason` and `bestGoalSatisfied` before reviewing a candidate.
+The [standalone tuning guide](docs/local-tuning.md) covers the ICS55 v2
+utilization policy, session recovery and adoption previews.
 
 ## Development and release
 
