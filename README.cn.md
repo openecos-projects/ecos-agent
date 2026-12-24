@@ -99,6 +99,12 @@ flowchart LR
 外部仿真器可以执行工程输入，处理不可信 RTL 时请采用容器隔离、资源限制和
 只读 PDK 挂载。详见[安全策略](docs/security-policy.md)。
 
+## 本地自动调参
+
+通过 `candidate` 策略使用 `ecc_tune_session`。先检查工作区和质量证据，
+再设定目标、候选数量和时间预算。默认均衡目标已满足时会保留基线，
+不会创建候选。详见[本地调参示例与回执说明](docs/local-tuning.cn.md)。
+
 ## 开发与验证
 
 ```bash

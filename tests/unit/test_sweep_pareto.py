@@ -320,3 +320,58 @@ def test_local_sweep_compares_committed_snapshots_and_parameter_diffs(local_swee
         "cand_fast",
         "cand_failed",
     ]
+
+
+def test_local_sweep_uses_worst_corner_and_does_not_recommend_incomplete_quality(local_sweep):
+    manifest, runner, call = local_sweep
+    workspaces = ["base", "cand_missing", "cand_worse_hold", "cand_clean"]
+    manifest.write_text(
+        json.dumps(
+            {"workspaces": [{"workspace_id": ws, "workspace_path": ws} for ws in workspaces]}
+        )
+    )
+    runner.side_effect = [[] for _ in workspaces]
+    for ws in workspaces:
+        _snapshot(
+            manifest.parent,
+            ws,
+            "Success",
+            {
+                ("sta_setup_wns", "ns"): {"base": 0.2, "cand_clean": 0.4}.get(ws, 1),
+                ("sta_hold_wns", "ns"): -0.04 if ws == "cand_worse_hold" else 0.05,
+                ("sta_corner_count", "count"): 13,
+                ("sta_expected_corner_count", "count"): 13,
+                ("sta_missing_corner_count", "count"): 0,
+                ("drc_count", "count"): 0,
+                ("lvs_count", "count"): 0,
+            },
+        )
+        path = manifest.parent / ws / "home/engineering-snapshot.json"
+        data = json.loads(path.read_text())
+        data["flow"]["steps"][:0] = [
+            {"name": "lvs", "state": "Success"},
+            {"name": "drc", "state": "Success"},
+        ]
+        if ws == "cand_missing":
+            data["metrics"] = [r for r in data["metrics"] if r["id"] != "lvs_count"]
+        data["metrics"].append({"id": "sta_setup_wns", "value": 2, "unit": "ns"})
+        path.write_text(json.dumps(data))
+    error, report = call(
+        "ecc_sweep_compare", {"workspaceId": "base", "candidateIds": workspaces[1:]}, "read-only"
+    )
+    assert not error and report["recommendedCandidateId"] == "cand_clean"
+    assert report["candidates"][0]["metrics"]["wnsNs"] == 0.4
+    assert all(not c["quality"]["gatesPassed"] for c in report["candidates"][1:])
+
+
+def test_physical_sweep_keeps_better_or_equal_source():
+    def measured(name, wns):
+        return {
+            **_entry(name, wnsNs=wns, tnsNs=0, coreAreaUm2=100, drcCount=0, lvsClean=True),
+            "quality": {"gatesPassed": True},
+        }
+
+    report = compute_pareto_comparison(
+        "base", measured("base", 1), [measured("worse", 0.8), measured("tie", 1)]
+    )
+    assert report["recommendedCandidateId"] is None

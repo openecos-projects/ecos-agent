@@ -13,7 +13,8 @@ from ecos_agent.adapters.ecc_backend.measurement_errors import (
     measurement_error,
     unknown_command,
 )
-from ecos_agent.core.errors import ToolError
+from ecos_agent.adapters.ecc_backend.run_failure import failure_detail
+from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.runtime.process import run_bounded
 
 
@@ -62,6 +63,15 @@ class EccSubprocessRunner:
         if measurement:
             return decode_measurement(args, completed)
         if completed.returncode not in accepted:
+            if args[:1] == ("run",) and plain:
+                failure = failure_detail(
+                    completed.returncode,
+                    completed.stdout[:16384] + "\n" + completed.stderr[:16384],
+                    {},
+                )
+                raise StructuredToolError(
+                    "ECC candidate run failed", {"status": "failed", **failure}
+                )
             detail = completed.stderr or completed.stdout
             reason = ": unknown command" if unknown_command(detail) else ""
             raise ToolError(f"ECC command exited with status {completed.returncode}{reason}")
