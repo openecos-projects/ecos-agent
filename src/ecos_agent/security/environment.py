@@ -66,6 +66,14 @@ def child_environment(role: str = "backend") -> dict[str, str]:
     if role == "worker":
         keys.add("ECC_TUNE_PLANNER_BIN")
     env = {key: os.environ[key] for key in keys if key in os.environ}
+    # ECC derives defaults from CPU affinity unless the trusted host supplied
+    # a thread budget. Keep it consistent across fork, apply and detached runs.
+    if role in ("backend", "worker"):
+        threads = os.environ.get("ECC_THREADS", "").strip()
+        if threads.isascii() and threads.isdigit() and threads.strip("0"):
+            env["ECC_THREADS"] = threads
+        if os.environ.get("ECC_TUNING_VERIFY_INPUTS") == "1":
+            env["ECC_TUNING_VERIFY_INPUTS"] = "1"
     env.update(PATH=trusted_path(), PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
     original = os.environ.get("LD_LIBRARY_PATH_ORIG")
     if original is None and not getattr(sys, "frozen", False):

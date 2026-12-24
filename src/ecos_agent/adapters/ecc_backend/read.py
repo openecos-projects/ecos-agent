@@ -84,17 +84,25 @@ class LocalRead:
             accepted=(0, 6),
         )
         enrich_diagnosis(
-            result, self.runner, project_args, project.workspace(workspace_id), project.config_path
+            result,
+            self.runner,
+            project_args,
+            project.workspace(workspace_id),
+            project.config_path,
+            workspace_id=workspace_id,
         )
         if args.get("includeMpc") is True:
             result["mpc"] = self.mpc_validate(args)
         for key, limit in (
             ("findings", "maxFindings"),
+            ("diagnostics", "maxFindings"),
             ("staAttribution", "maxCriticalPaths"),
             ("criticalPaths", "maxCriticalPaths"),
             ("drcHotspots", "maxDrcHotspots"),
         ):
             if limit in args and isinstance(result.get(key), list):
+                if len(result[key]) > args[limit] and key != "findings":
+                    result[key + "Total"] = len(result[key])
                 result[key] = result[key][: args[limit]]
         return result
 

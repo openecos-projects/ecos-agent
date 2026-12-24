@@ -107,6 +107,13 @@ External compilers and simulators execute project inputs. Isolate untrusted
 designs in a dedicated OS sandbox. See [policy](docs/security-policy.md) and
 [architecture](docs/architecture.md).
 
+## Local automatic tuning
+
+Use the `candidate` policy for `ecc_tune_session`. Inspect the baseline and
+set measurable targets and a trial budget. A baseline that meets the default
+balanced goals ends the session without a fork. See the
+[standalone tuning guide](docs/local-tuning.md) for examples and results.
+
 ## Development and release
 
 ```bash

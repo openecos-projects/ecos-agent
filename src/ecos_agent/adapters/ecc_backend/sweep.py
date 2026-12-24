@@ -4,10 +4,17 @@ import math
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
-from ecos_agent.core.errors import ToolError
+from ecos_agent.adapters.ecc_backend.quality import (
+    measurements,
+    physical_checks,
+    read_snapshot,
+    required_checks,
+    step_states,
+)
+from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.core.models import Arguments, PolicyTier
 from ecos_agent.security.output_budget import json_text
-from ecos_agent.security.path_guard import PathGuard, read_object
+from ecos_agent.security.path_guard import PathGuard
 from ecos_agent.security.policy import is_candidate_workspace
 
 DEFAULT_SWEEP_OBJECTIVES = ("wns", "tns", "area", "drc")
@@ -79,13 +86,37 @@ def _comparison_entry(workspace_id: str, entry: Arguments) -> Arguments:
     return {
         "workspaceId": workspace_id,
         "status": entry.get("status", "unknown"),
+        **({"quality": entry["quality"]} if "quality" in entry else {}),
         "failedStep": entry.get("failedStep"),
         "metrics": {**metrics, "lvsClean": clean if isinstance(clean, bool) else None},
     }
 
 
+def _eligible(entry: Arguments) -> bool:
+    return entry["status"] in _SUCCESS and entry.get("quality", {}).get("gatesPassed", True)
+
+
+def _improves(candidate: Arguments, baseline: Arguments, objectives: Sequence[str]) -> bool:
+    if "quality" not in baseline:
+        return True
+    if "quality" not in candidate:
+        return False
+    if not _eligible(baseline):
+        return True
+    # A Pareto frontier among candidates can still be worse than the source.
+    better = False
+    for objective in objectives:
+        key, direction = _OBJECTIVES[objective]
+        before, after = baseline["metrics"][key], candidate["metrics"][key]
+        if before is not None:
+            if after is None:
+                return False
+            better |= direction * (after - before) > 0
+    return better
+
+
 def _dominates(first: Arguments, second: Arguments, objectives: Sequence[str]) -> bool:
-    if first["status"] not in _SUCCESS and second["status"] in _SUCCESS:
+    if not _eligible(first) and _eligible(second):
         return False
     better = False
     for objective in objectives:
@@ -110,7 +141,7 @@ def _ranking_key(candidate: Arguments) -> tuple[bool | int | float | str, ...]:
     clean = metrics["drcCount"] == 0 and metrics["lvsClean"] is not False
     return (
         not candidate["paretoOptimal"],
-        candidate["status"] not in _SUCCESS,
+        not _eligible(candidate),
         not clean,
         *(
             -direction * value if (value := metrics[key]) is not None else math.inf
@@ -155,7 +186,9 @@ def compute_pareto_comparison(
         (
             candidate["workspaceId"]
             for candidate in candidates
-            if candidate["paretoOptimal"] and candidate["status"] in _SUCCESS
+            if candidate["paretoOptimal"]
+            and _eligible(candidate)
+            and _improves(candidate, baseline, selected)
         ),
         None,
     )
@@ -169,7 +202,7 @@ def compute_pareto_comparison(
         "rationale": (
             f"{recommended} leads the eligible Pareto frontier by DRC/LVS, WNS, TNS, and area."
             if recommended is not None
-            else "No succeeded or warning candidate is on the Pareto frontier."
+            else "No eligible Pareto candidate has sufficient evidence of improvement."
         ),
         "adoptRequiresConfirmation": True,
     }
@@ -180,6 +213,8 @@ def _flow_status(steps: list[Arguments]) -> tuple[str, str | None]:
     incomplete = not steps
     for step in steps:
         name, state = step["name"], step["state"]
+        if step.get("stale"):
+            return "incomplete", name
         if state == "Warning" or (state == "Incomplete" and name in {"antenna_check", "emir"}):
             warning_step = warning_step or name
         elif state in {"Invalid", "Incomplete"}:
@@ -192,26 +227,50 @@ def _flow_status(steps: list[Arguments]) -> tuple[str, str | None]:
 
 
 def _snapshot_entry(project: "LocalProject", workspace_id: str) -> Arguments:
-    guard = PathGuard(project.workspace(workspace_id))
-    path = guard.resolve_unlinked("home/engineering-snapshot.json")
-    snapshot = read_object(path) if path.is_file() else {}
-    if snapshot.get("workspaceId", workspace_id) != workspace_id:
-        raise ToolError(f"Engineering snapshot belongs to another workspace: {workspace_id}")
+    snapshot = read_snapshot(project.workspace(workspace_id), workspace_id)
     status, failed_step = _flow_status(snapshot.get("flow", {}).get("steps", []))
-    metrics = {}
-    records = snapshot.get("metrics", snapshot.get("qorAssessment", {}).get("metrics", []))
-    for record in records:
-        if (field := _SNAPSHOT_METRICS.get(record["id"])) is None:
+    steps = step_states(snapshot)
+    observed = measurements(snapshot, steps)
+    metrics = {
+        "wnsNs": observed.get("setupWnsNs"),
+        "tnsNs": observed.get("setupTnsNs"),
+        "coreAreaUm2": observed.get("coreAreaUm2"),
+        "drcCount": observed.get("drcCount"),
+    }
+    if "lvsCount" in observed:
+        metrics["lvsClean"] = observed["lvsCount"] == 0
+    for record in snapshot.get("metrics", snapshot.get("qorAssessment", {}).get("metrics", [])):
+        if record.get("stale") or record["id"] not in ("core_utilization", "route_wirelength"):
             continue
-        key, unit = field
-        value = _number(record.get("value"))
-        if value is not None and record.get("unit") == unit:
-            metrics[key] = value == 0 if key == "lvsClean" else value
+        key, unit = _SNAPSHOT_METRICS[record["id"]]
+        if record.get("unit") == unit:
+            metrics[key] = _number(record.get("value"))
+    quality = {}
+    if "sta" in steps and ("lvs" in steps or "drc" in steps):
+        quality = {
+            k: observed.get(k)
+            for k in (
+                "holdWnsNs",
+                "lvsCount",
+                "staCorners",
+                "expectedCorners",
+                "missingCorners",
+                "postRouteLec",
+            )
+        }
+        checks = physical_checks(observed, required_checks(list(steps)))
+        quality["gatesPassed"] = (
+            observed.get("setupWnsNs", -1) >= 0
+            and observed.get("holdWnsNs", -1) >= 0
+            and ("drc" not in steps or observed.get("drcCount") == 0)
+            and all(ok is True for ok in checks.values())
+        )
     return {
         "workspaceId": workspace_id,
         "label": project.entry(workspace_id).get("label"),
         "status": status,
         "failedStep": failed_step,
+        **({"quality": quality} if quality else {}),
         "metrics": metrics,
     }
 
@@ -278,6 +337,8 @@ class LocalSweep:
                         {**common, "candidateId": candidate["candidateId"]}
                     )
                     candidate["run"] = {"status": "succeeded", **result}
+                except StructuredToolError as exc:
+                    candidate["run"] = {"status": "failed", "failure": exc.payload}
                 except (OSError, ValueError) as exc:
                     candidate["run"] = {"status": "failed", "error": str(exc)}
         return {
