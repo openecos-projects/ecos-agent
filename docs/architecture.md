@@ -50,6 +50,15 @@ routed to that owner. A stale worker cannot claim another worker's receipt.
 Do not automatically resubmit a start after an ambiguous disconnect. List
 sessions and inspect persisted state first.
 
+The [standalone planner](local-tuning.md) takes the source snapshot, the ECC
+parameter catalog and the requested flow range at session start. Each trial
+forks the original workspace and carries forward the changes from the best
+measured point. When ECC supports tuning reports, the agent can check the
+parameter preview before a fork and the project comparison after a run.
+The session checks the ECC executable and saved inputs before ranking results.
+It records the best search point, improvement over the original baseline
+and goal attainment separately. Adoption is a separate, human-approved call.
+
 The optional one-shot ECC_TUNE_PLANNER_BIN can choose indices from a shortlist.
 Proposal generation and bounds remain local. Desktop orchestration belongs to
 ecos-ai-runner. Shared PPA, Autopilot, priors and general tuning algorithms

@@ -1,5 +1,7 @@
 # 在本地使用 ECC 自动调参
 
+[English](local-tuning.md) · [MCP 工具清单](mcp-tools.md)
+
 独立版 `ecos-agent` 通过本地 MCP 调用 ECC CLI。宿主模型可以负责提出目标、调用工具和解释证据。确定性规划器能独立完成候选的选择、复跑和比较。Studio、Web 以及外部委托的会话仍由各自的服务管理。
 
 ## 从已登记的工作区开始
@@ -8,7 +10,15 @@
 ecos-agent mcp --mode local --project /path/to/project --policy candidate
 ```
 
-先调用 `ecc_workspace_status` 和 `ecc_diagnose` 核对工作区 ID、实际执行阶段和失败原因。下面的 JSON 是宿主调用 `ecc_tune_session` 的参数。请换成自己的工作区 ID。示例要求最差 hold 裕量至少 0.030 ns，最多两轮，每轮一个候选，整个会话限时两小时。
+启动本地 MCP 服务后，在客户端依次调用以下工具。将后续示例中的 `baseline` 替换为第一步查到的基线工作区 ID。
+
+| 工具 | 参数 | 检查内容 |
+| --- | --- | --- |
+| `ecc_project_info` | `{}` | 找到基线工作区，核对工程中已有的 `specTargets`。 |
+| `ecc_workspace_status` | `{"workspaceId":"baseline"}` | 核对已完成、失败和待执行的步骤。 |
+| `ecc_diagnose` | `{"workspaceId":"baseline"}` | 排查失败原因。若预检被阻断或已触发熔断，先处理对应问题。 |
+
+用下面的参数调用 `ecc_tune_session`。示例要求最差 hold 裕量至少 0.030 ns（30 ps），最多两轮，每轮一个候选，整个会话限时两小时。显式传入的目标会覆盖工程里的同名目标，其他受支持的工程目标仍然生效。
 
 ```json
 {
@@ -23,19 +33,22 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 }
 ```
 
-用返回的 `sessionId` 查询进度。断线后可以用 `{"action":"list","workspaceId":"baseline"}` 找回会话，避免重复启动。
+后台进程会独立运行。保存返回的 `sessionId`，在后续调用 `ecc_tune_session` 时替换表中的 `<sessionId>`。
 
-```json
-{"action":"status","sessionId":"<sessionId>"}
-```
+| 操作 | 参数 | 最低权限 |
+| --- | --- | --- |
+| 查询进度 | `{"action":"status","sessionId":"<sessionId>"}` | `read-only` |
+| 断线后找回会话，避免重复启动 | `{"action":"list","workspaceId":"baseline"}` | `read-only` |
+| 请求取消 | `{"action":"cancel","sessionId":"<sessionId>"}` | `candidate` |
 
-`step_approval` 模式仅创建候选，等待宿主确认后调用 `ecc_candidate_run`。如选择 `managed_llm`，宿主需要配置可执行的 `ECC_TUNE_PLANNER_BIN`。它在后续轮次从本地审核过的候选列表中选择索引。确定性模式无需模型凭据。
+`deterministic` 无需模型凭据。`step_approval` 模式下，宿主确认后用 `ecc_candidate_run` 运行候选。选择 `managed_llm` 时，宿主需配置可执行的 `ECC_TUNE_PLANNER_BIN`，供后续轮次从本地审核过的候选列表中选择索引。默认的 `auto` 模式在程序缺失或选择无效时沿用本地排序。
 
 ## 如何决定下一轮
 
 * 先读取工作区快照和实际参数。额外查询布局步骤的目录，因为全局列表可能缺少步骤限定的参数。已有值、可选范围、只读状态和执行区间都会约束候选。自动规划排除了评分配置 `qor.profile` 和未经当前原生工具验证的 `route.RT.-enable_timing`。
 * ICS55 v2 的核心面积利用率指 `floorplan.core_util`。保留已有值和 ECC 给出的默认值。只有尚未布置、按利用率定尺寸、没有可用初值且没有面积上限时，才允许以 0.45 初始化候选。常用区间为 0.40～0.50。布局目标密度 `placement:place.target_density` 和实测的布局、时序优化后有效利用率分别记录。
 * 若已提交的布线指标提供 `route_la_total_overflow`，只在分层溢出大于 0 且独立 DRC 大于 1 时尝试降低核心利用率。缺少这项实测时，要求早期全局布线有溢出，且详细布线违规、最终 DRC、最终 LVS 和布线短路计数均超过 1。固定外形、未知尺寸模式或预计超面积预算时保留原值。每次从当前最优实测点降低最多 0.05，自动调整下限为 0.40。没有改善就不会继续沿这个方向扩面积。
+* 例如，基线利用率为 0.50，确认拥塞且面积预算允许时，先试 0.45。只有 0.45 被保留为新的参考点且仍有拥塞，后续轮次才可能试 0.40。查看 `decision.coreUtilization` 就能知道本轮是否调整及具体原因。
 * 单条 DRC、负时序、单独的早期溢出或 `PRUNE` 提示不会触发扩面积。局部物理问题优先试布局参数。hold 不足优先考虑更高的修复裕量。setup、时钟偏斜、面积和功耗分别考虑综合映射、布局或时钟树参数。不会改 RTL、时钟约束或工艺角。
 * 每个候选从同一个基线派生，累积保留已验证改善的改动。会话默认从综合开始，代次工作区保留这个起点。若显式指定 `from`，只会选择该范围内的参数。默认评估到 STA，功耗或 IR 目标需要相应的后续步骤。显式区间无法测量时会说明原因。启用阶段剪枝后，已提交的实际芯片面积超过指定上限才按面积剪枝。
 
@@ -62,13 +75,31 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 | `runtimeCheck` | `launcher` 和 `reportedVersion` 分别说明启动时是否取得 ECC 入口文件信息和版本报告。旧 CLI 不提供可用版本时，只能检查入口文件。 |
 | `adoptRequiresConfirmation` | 自动会话只管理隔离的候选，采纳修改需要单独的人为确认。 |
 
+## 采纳前如何复核
+
+`status=completed` 也可能表示时间用尽（`wall_limit`）、达到轮数上限（`max_rounds`）或连续多轮没有进展（`stagnation`）。先看 `stopReason`。若为 `baseline_satisfied`，说明基线已达标，没有候选需要采纳。其余情况分别检查 `improvedOverBaseline` 和 `bestGoalSatisfied`，确认候选是否比基线好、是否达到目标。
+
+若 `bestCandidateWorkspaceId` 存在且非空，用它替换下表中的 `<candidateId>`。先比较两个工作区并检查签核报告，再预览要采纳的参数。
+
+| 工具 | 参数 | 最低权限 |
+| --- | --- | --- |
+| `ecc_compare_workspaces` | `{"workspaceId":"baseline","otherWorkspaceId":"<candidateId>"}` | `read-only` |
+| `ecc_read_report` | `{"workspaceId":"<candidateId>","report":"signoff"}` | `read-only` |
+| `ecc_candidate_adopt` | `{"workspaceId":"baseline","candidateId":"<candidateId>","dryRun":true}` | `workspace-write` |
+
+开头示例中的 `candidate` 权限允许前两项操作。即使只预览采纳，也要通过已获 `workspace-write` 授权的宿主调用。与用户核对预览返回的 `sets` 和 `unsets`，确认后再应用修改。
+
+## 如何比较候选
+
 比较依据包括可用的最差 setup 和 hold、违例路径、DRC、LVS、天线、布线后等价结果以及时序角覆盖。默认物理流程保留 setup、hold 非负和 DRC 为零的目标。还会核对来源、保存的设计信息、PDK 绑定、工作区 `origin` 中复制的文件及快照记录的参数。候选允许单独关闭绘图和重定位工作区内部文件。旧快照缺少输入时会标出仅按指标比较。不同版本的工具、PDK 外部文件内容和外部依赖仍需单独确认。
 
 **同时看 WNS、TNS 和违例数。** 已通过的门槛要继续满足，不能新增 ECC 报告的质量阻断项。优先降低 DRC、LVS 和天线违规合计。合计未减少时，即使最差裕量改善，只要 setup 或 hold 的负裕量加重、TNS 更负或违例增多，这类本可胜出的候选会标记为 `timing_tradeoff`，下一轮仍从已有最优点出发。正裕量在目标允许的范围内可以消耗。参考点已提供的时序指标在候选中缺失，或预期角数不同，均不能选优。ECC 的违例数可能是各角累计值，同一路径可能在多个角重复出现。
 
 若 DRC、LVS 和天线违规合计减少，已失败的时序项却比原始基线更差，`physical_progress_only` 允许规划器在拥塞证据仍成立时从该点再降一档。即使下一轮相对这个中间点改善，也必须重新和原始基线比较。单凭保留了工作区或存在 `bestCandidateWorkspaceId` 不能推荐采纳。
 
-**保持执行环境一致。** 不同 CPU 亲和性可能让 ECC 在派生候选时重新计算布局或合法化的默认线程数。建议创建基线、运行基线和启动宿主时使用相同的资源预算。宿主显式配置的正整数环境变量 `ECC_THREADS` 会传给本地 ECC 和调参进程。Agent 不会自行增加 CPU 配额或把线程数作为调参项。
+## 保持执行环境一致
+
+不同 CPU 亲和性可能让 ECC 在派生候选时重新计算布局或合法化的默认线程数。建议创建基线、运行基线和启动宿主时使用相同的资源预算。宿主显式配置的正整数环境变量 `ECC_THREADS` 会传给本地 ECC 和调参进程。Agent 不会自行增加 CPU 配额或把线程数作为调参项。
 
 多人并行开发时，建议通过 `--ecc-bin` 指向稳定构建。新会话在派生候选前、配置后、自动执行前、评估后和自动清理前复核 ECC 入口文件属性及可用的 `ecc version --json` 标识。若入口被替换、已知版本改变或无法再读取，返回 `ecc_runtime_changed`，停止后续试验并保留现场。已启动的任务会在返回时核对，发现不一致的结果不参与排名。`lastFailure.phase` 标明发现阶段。等待逐轮批准时仅轮询入口文件属性。检查不能验证历史基线的构建来源、无版本变化的依赖替换、两次检查之间发生又恢复的变化或外部手动执行的工具，请另外固定和记录工具链。
 
@@ -76,7 +107,9 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 
 ECC 在载入设计后才会填入部分自动生成的 IO 约束。对有原始时钟输入、带 ECC 生成标记且明确等待载入设计的 `pre_CTS` 和 `post_CTS` 脚本，建候选时先核对文件名与绑定，排队期间也检查脚本是否被改动。原始 RTL 和时钟输入始终核对内容。运行成功后只有全部生成文件也与基线一致，候选才有资格选优。
 
-会话保留最优候选及失败候选。它会核对来源和版本后清理其他已评估的临时工作区，轮次中的 `removed` 表示已清理。已达到本次目标、相对基线改善、流程执行完成是三个独立判断。未达到目标的最佳点也可作为下一轮参考。若需要完整保留所有试验产物，请用 `ecc_candidate_create` 和 `ecc_candidate_run` 分别管理工作区。
+## 检查保留的工作区
+
+会话保留最优候选及失败候选。核对来源和版本后，会话会清理其他已评估的临时工作区，轮次中的 `removed` 表示已清理。未达到目标的最佳点也可作为下一轮参考。若需要完整保留所有试验产物，请用 `ecc_candidate_create` 和 `ecc_candidate_run` 分别管理工作区。
 
 `ecc_diagnose`、`ecc_read_report`、`ecc_workspace_status`、`ecc_param_list` 和比较工具会为超长结果保留关键字段，并标出 `truncated`。可根据 `stepId` 或 `step` 缩小查询。参数目录仅说明配置接口可接受的内容，实际效果需要看候选提交的产物和指标。
 

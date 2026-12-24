@@ -39,6 +39,13 @@ candidateId, compare against the source, and ask for approval before adoption.
 
 ## Candidates and bounded sessions
 
+For automatic local trials, follow the [standalone tuning guide](local-tuning.md)
+or [中文调参指南](local-tuning.cn.md). With `ecc_tune_session`, pass
+`workspaceId` to `start` and `sessionId` to `status` or `cancel`. After a
+disconnect, use `list` with the optional `workspaceId` filter before starting
+another session. A completed session can have exhausted its budget. Check
+`stopReason`, `baselineGoalSatisfied` and `bestGoalSatisfied` before adoption.
+
 | Tool | Required fields | Default minimum | Purpose |
 | --- | --- | --- | --- |
 | `ecc_candidate_create` | workspaceId | candidate | Fork workspaceId with overrides. Use the returned candidate ID to run and compare. |
