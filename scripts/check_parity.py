@@ -31,6 +31,19 @@ def verify(baseline: Path) -> None:
     count = frozen["canonicalCount"]
     assert count in (28, 30, 31) and len(frozen["canonicalTools"]) == count
     core = published["canonicalTools"]
+    # Older releases lack exactly these optional numeric tuning targets.
+    if frozen.get("contractVersion") != published["contractVersion"]:
+        tune = next(t for t in frozen["canonicalTools"] if t["name"] == "ecc_tune_session")
+        targets = tune["inputSchema"]["properties"]["targets"]["properties"]
+        for key in (
+            "maxVddDropMv",
+            "maxVssBounceMv",
+            "maxVddDropRatio",
+            "maxVssBounceRatio",
+            "maxWorstVoltageDeviationRatio",
+        ):
+            assert key not in targets
+            targets[key] = {"type": "number"}
     assert core[:count] == frozen["canonicalTools"]
     assert [t["name"] for t in core[28:]] == [
         "ecc_area_estimate",

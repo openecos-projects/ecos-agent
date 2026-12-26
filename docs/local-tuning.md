@@ -17,7 +17,7 @@ with the exact workspace ID from the first call.
 | --- | --- | --- |
 | `ecc_project_info` | `{}` | Find the source workspace and any project `specTargets`. |
 | `ecc_workspace_status` | `{"workspaceId":"baseline"}` | Check completed, failed and pending steps. |
-| `ecc_diagnose` | `{"workspaceId":"baseline"}` | Investigate failures. Resolve a blocked preflight or a halted circuit breaker before tuning. |
+| `ecc_diagnose` | `{"workspaceId":"baseline"}` | Investigate failures. Resolve preflight failures in the requested range or its dependencies, and any halted circuit breaker. |
 
 Pass the following arguments to `ecc_tune_session`. This example asks for
 at least 30 ps of hold slack in up to two rounds, one candidate per round,
@@ -113,6 +113,30 @@ unless the caller chooses a narrower range. A `workspace_reuse_failed`
 result preserves the failed workspace for inspection and stops further
 trials. A fresh session may start at synthesis if the budget allows it.
 
+Preflight covers the whole workspace. The receipt lists blockers outside the
+execution range and its dependencies under `preflightWarnings`. A missing
+EMIR technology file can wait when stopping at STA. Explicit EMIR evaluation
+or any IR target requires EMIR. For `pdk-rcx`, check the expected ITF and
+RCX process map paths against `found_at`. The GDS layer map is for stream
+output. Restore missing process inputs from the base PDK.
+
+| Target | Measurement |
+| --- | --- |
+| `maxIrDropMv` | Largest absolute deviation in mV across supply and ground, retaining v1 semantics |
+| `maxVddDropMv`, `maxVssBounceMv` | Supply drop and ground bounce in mV |
+| `maxVddDropRatio`, `maxVssBounceRatio` | Supply drop and ground bounce as fractions |
+| `maxWorstVoltageDeviationRatio` | Largest normalized deviation across both rails |
+
+A ratio of 0.05 means 5%. Millivolt targets require voltage evidence.
+Synthetic and exploratory models remain advisory even when a target passes.
+
+For post-route equivalence the agent consults the `lec_proven` gate of
+`ecc signoff check --profile physical_signoff` before accepting a baseline
+or candidate. ECC can verify an inherited proof or waive LEC. Stale or
+unproven results fail, and unknown evidence leaves the check incomplete.
+The receipt records ECC's reason in `lecReason`. Legacy CLIs that lack
+the command retain checklist-based evaluation.
+
 Physical flows retain nonnegative setup and hold targets and zero DRC by
 default. Comparisons use worst-corner measurements, available TNS and
 violation counts, coverage, and applicable LVS, antenna and post-route
@@ -125,7 +149,7 @@ external dependencies separately.
 | Receipt field | Interpretation |
 | --- | --- |
 | `decision` | Focus and utilization policy. `referenceWorkspaceId` and `currentValues` identify the starting point for new changes. Candidate `params` are cumulative relative to the original source. |
-| `progress` | Number of completed steps, step count, last completed and first pending steps from the committed snapshot. |
+| `progress` | Number of completed steps, step count, last completed and first pending steps from the committed snapshot. STA events can add `completedCorners` and `totalCorners` when progress changes. |
 | `baselineGoalSatisfied` | The source reached the endpoint and passed the session checks. Balanced sessions can stop at `baseline_satisfied`. |
 | `bestCandidateWorkspaceId` and `bestComparison` | Retained search point and the reason it was selected. The baseline has no candidate ID. Ties keep the existing reference. |
 | `improvedOverBaseline` | True for an `improved` winner measured against a complete source. A `first_measurement` or `physical_progress_only` leaves this flag false. |

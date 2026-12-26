@@ -1,6 +1,7 @@
 """Read the same measured, unit-checked evidence for local diagnosis and tuning."""
 
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 from ecos_agent.core.errors import ToolError
@@ -45,6 +46,11 @@ _METRICS = {
     "sta_max_capacitance_violation_count": ("capacitanceViolations", "count", max, "sta"),
     "sta_max_fanout_violation_count": ("fanoutViolations", "count", max, "sta"),
     "emir_ir_drop": ("irDropMv", "mV", max, "emir"),
+    "emir_ir_drop_ratio": ("worstVoltageDeviationRatio", "ratio", max, "emir"),
+    "emir_vdd_worst_drop_ratio": ("vddDropRatio", "ratio", max, "emir"),
+    "emir_vss_worst_bounce_ratio": ("vssBounceRatio", "ratio", max, "emir"),
+    "emir_vdd_worst_drop_mv": ("vddDropMv", "mV", max, "emir"),
+    "emir_vss_worst_bounce_mv": ("vssBounceMv", "mV", max, "emir"),
     "ir_drop_mv": ("irDropMv", "mV", max, "emir"),
     "power_total_uw": ("totalUw", "uW", max, "power_analysis"),
     "power_analysis_computed_total_uw": ("computedUw", "uW", max, "power_analysis"),
@@ -79,11 +85,14 @@ def step_states(snapshot: Arguments, status: object = None) -> Arguments:
         status = status.get("steps")
     if not isinstance(status, list):
         return saved
-    live = {
-        row["step"]: "stale" if row.get("stale") else row["status"]
-        for row in status
-        if isinstance(row, dict) and row.get("step") and "status" in row
-    }
+    live = {}
+    for row in status:
+        if not isinstance(row, dict):
+            continue
+        step = row.get("step") or row.get("name") or row.get("stepId")
+        state = row.get("status", row.get("state"))
+        if isinstance(step, str) and (state is not None or row.get("stale")):
+            live[step] = "stale" if row.get("stale") else state
     # Keep CLI flow order when the saved snapshot is partial. A stale flag or
     # unfinished step from either source invalidates the associated metrics.
     steps = {**live, **saved}
@@ -109,46 +118,99 @@ def _physical_checks(snapshot: Arguments, steps: Arguments, metrics: Arguments) 
             metrics.setdefault("blockedQualityGates", []).append(str(item.get("id", ""))[:120])
 
 
-def worst_ir_drop(report: Path) -> float | None:
-    # iEMIR sorts ir.rpt by decreasing voltage drop / ground bounce (volts).
-    # Only read a bounded header and the first complete data row.
+def _rail_measurements(report: Path) -> Arguments:
+    """Stream every row. Ground normalization requires a measured supply voltage."""
+    values: Arguments = {}
+    nominal = None
     with open_binary(report) as stream:
-        for _ in range(32):
-            line = stream.readline(4096)
-            if not line or len(line) == 4096:
-                return None
-            fields = line.split()
-            if not fields or line.lstrip().startswith((b"#", b"Design")):
+        while line := stream.readline(4096):
+            if len(line) == 4096:
+                # Discard an oversized record including any numeric-looking continuations.
+                while line and not line.endswith(b"\n"):
+                    line = stream.readline(4096)
                 continue
             try:
-                actual, ideal = map(float, fields[:2])
+                actual, ideal = map(float, line.split()[:2])
             except ValueError:
-                return None
-            return number(1000 * abs(actual - ideal))
-    return None
+                continue
+            deviation = number(1000 * abs(actual - ideal))
+            if deviation is None or ideal < 0:
+                continue
+            values["irDropMv"] = max(values.get("irDropMv", 0), round(deviation, 12))
+            if ideal == 0:
+                values["vssBounceMv"] = max(values.get("vssBounceMv", 0), round(deviation, 12))
+            else:
+                nominal = min(nominal, ideal) if nominal is not None else ideal
+                drop = max(0.0, ideal - actual)
+                values["vddDropMv"] = max(values.get("vddDropMv", 0), round(1000 * drop, 12))
+                values["vddDropRatio"] = max(
+                    values.get("vddDropRatio", 0), min(1, round(drop / ideal, 15))
+                )
+    if nominal is not None and "vssBounceMv" in values:
+        values["vssBounceRatio"] = min(1, values["vssBounceMv"] / 1000 / nominal)
+    return values
+
+
+def worst_ir_drop(report: Path) -> float | None:
+    """Return the legacy combined mV deviation for callers of the v1 reader."""
+    return _rail_measurements(report).get("irDropMv")
 
 
 def _ir(snapshot: Arguments, steps: Arguments, metrics: Arguments, root: Path | None) -> None:
     if not available(steps, "emir"):
         return
-    if root and "emir" in steps and "irDropMv" not in metrics:
+    feature: Arguments = {}
+    if root and "emir" in steps:
+        guard = PathGuard(root)
         for row in snapshot.get("flow", {}).get("steps", []):
             if not isinstance(row, dict) or row.get("name") != "emir" or not row.get("directory"):
                 continue
-            report = PathGuard(root).resolve_unlinked(Path(row["directory"]) / "report/ir.rpt")
-            if report.is_file() and (drop := worst_ir_drop(report)) is not None:
-                metrics["irDropMv"] = drop
-                metrics["irSource"] = "ir.rpt"
+            directory = guard.resolve_unlinked(row["directory"])
+            with suppress(OSError, ValueError):
+                report = guard.resolve_unlinked(directory / "report/ir.rpt")
+                for key, value in _rail_measurements(report).items():
+                    if key not in metrics:
+                        metrics[key] = value
+                        metrics["irSource"] = "ir.rpt"
+            with suppress(OSError, ValueError):
+                data = read_object(guard.resolve_unlinked(directory / "feature/emir.step.json"))
+                if isinstance(data.get("emir"), dict):
+                    feature = data["emir"]
             break
-    if "emir" not in steps and "irDropMv" not in metrics:
+    for combined, rails in (
+        ("irDropMv", ("vddDropMv", "vssBounceMv")),
+        ("worstVoltageDeviationRatio", ("vddDropRatio", "vssBounceRatio")),
+    ):
+        if measured := [metrics[k] for k in (*rails, combined) if k in metrics]:
+            metrics[combined] = max(measured)
+    if "emir" not in steps and not {"irDropMv", "worstVoltageDeviationRatio"} & metrics.keys():
         return
+    supply = feature.get("supply_coverage")
+    if not isinstance(supply, dict):
+        supply = {}
+    percent = number(supply.get("coverage_percent"))
+    coverage = (
+        percent / 100 if percent is not None else number(feature.get("supply_power_coverage"))
+    )
+    if (
+        feature.get("exploratory")
+        or supply.get("allow_unmapped_pg_pins")
+        or (coverage is not None and coverage < 0.95)
+    ):
+        metrics["irModel"] = "exploratory"
     params = (snapshot.get("workspaceSpec") or {}).get("parameters") or {}
-    if "synthetic" in str(params.get("emir.technology_file_path", "")).lower() or any(
-        isinstance(row, dict)
-        and row.get("id") == "quality.emir.technology"
-        and row.get("state") == "warning"
-        and "placeholder" in str(row.get("summary", "")).lower()
-        for row in (snapshot.get("checklist") or {}).get("items", [])
+    if (
+        feature.get("technology_is_synthetic")
+        or "synthetic" in str(params.get("emir.technology_file_path", "")).lower()
+        or any(
+            isinstance(row, dict)
+            and row.get("id") == "quality.emir.technology"
+            and (
+                row.get("state") == "warning"
+                or "placeholder" in str(row.get("summary", "")).lower()
+            )
+            for row in (snapshot.get("checklist") or {}).get("items", [])
+        )
     ):
         metrics["irModel"] = "synthetic"
 
@@ -168,7 +230,7 @@ def measurements(snapshot: Arguments, steps: Arguments, *, root: Path | None = N
             continue
         if metric in _METRICS:
             key, expected, reduce, owner = _METRICS[metric]
-            if unit != expected or not available(steps, owner):
+            if unit != expected or not available(steps, owner) or (owner == "emir" and value < 0):
                 continue
             if key in metrics and reduce(metrics[key], value) == metrics[key]:
                 continue
@@ -232,8 +294,12 @@ def physical_checks(metrics: Arguments, required: list[str]) -> Arguments:
     for key in ("lvsCount", "postRouteLec", "antennaCount"):
         if key in required or key in metrics:
             measured = metrics.get(key)
-            expected = "pass" if key == "postRouteLec" else 0
-            checks[key] = None if measured is None else measured == expected
+            if key == "postRouteLec":
+                checks[key] = (
+                    None if measured in (None, "unknown") else measured in ("pass", "waived")
+                )
+            else:
+                checks[key] = None if measured is None else measured == 0
     for key in ("setupNvp", "holdNvp", "setupTnsNs", "holdTnsNs"):
         if key in metrics:
             checks[key] = metrics[key] == 0

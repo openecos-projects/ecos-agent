@@ -9,19 +9,28 @@ from ecos_agent.adapters.ecc_backend.quality import (
     read_snapshot,
     step_states,
 )
+from ecos_agent.adapters.ecc_backend.sta import corner_progress
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.project import LocalProject
 from ecos_agent.security.path_guard import PathGuard
 from ecos_agent.sessions.standalone.contract import TARGETS
 
 
-def progress(steps: Arguments, first: str, last: str) -> Arguments:
+def progress(steps: Arguments, first: str, last: str, workspace: Path | None = None) -> Arguments:
     names = list(steps)
     if first not in names or last not in names:
         return {}
     scope = names[names.index(first) : names.index(last) + 1]
     done = [name for name in scope if str(steps[name]).lower() in COMPLETE | {"skipped"}]
+    corners = {}
+    if (
+        workspace
+        and "sta" in scope
+        and str(steps["sta"]).lower() in ("ongoing", "running", "unstart")
+    ):
+        corners = corner_progress(workspace)
     return {
+        **corners,
         "completedSteps": len(done),
         "totalSteps": len(scope),
         "lastCompletedStep": done[-1] if done else None,
@@ -76,8 +85,8 @@ def goal_check(
         for key in ("transitionViolations", "capacitanceViolations", "fanoutViolations")
         if metrics.get(key, 0) > 0
     }
-    if metrics.get("irModel") == "synthetic":
-        advisories["irModel"] = "synthetic"
+    if metrics.get("irModel") in ("synthetic", "exploratory"):
+        advisories["irModel"] = metrics["irModel"]
     if advisories:
         result["advisories"] = advisories
     return result

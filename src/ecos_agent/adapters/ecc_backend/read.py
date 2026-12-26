@@ -14,6 +14,7 @@ from ecos_agent.adapters.ecc_backend.diagnostics import (
     read_clock_config,
 )
 from ecos_agent.adapters.ecc_backend.mpc import validate_mpc
+from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
 from ecos_agent.adapters.rtl import files as local_files
 from ecos_agent.adapters.rtl import simulation as local_sim
 from ecos_agent.core.errors import ToolError
@@ -83,6 +84,8 @@ class LocalRead:
             "--json",
             accepted=(0, 6),
         )
+        if isinstance(result.get("preflight"), dict):
+            result["preflight"].update(preflight_summary(result["preflight"]))
         enrich_diagnosis(
             result,
             self.runner,

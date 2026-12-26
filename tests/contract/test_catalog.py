@@ -25,7 +25,7 @@ def test_publication():
     assert RAW == Path("contracts/mcp_contract.v1.json").read_bytes()
     assert subprocess.check_output(["ecos-agent", "contract", "export"]) == RAW
     assert check() == hashlib.sha256(RAW).hexdigest()
-    assert CONTRACT["contractVersion"] == "1.2.0"
+    assert CONTRACT["contractVersion"] == "1.3.0"
     assert len(CONTRACT["canonicalTools"]) == CONTRACT["canonicalCount"] == 31
     assert len(CONTRACT["optionalTools"]) == 2
     for tool in CONTRACT["canonicalTools"] + CONTRACT["optionalTools"]:

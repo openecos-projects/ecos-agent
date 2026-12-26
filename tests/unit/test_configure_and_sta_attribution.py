@@ -169,6 +169,11 @@ def test_configure_preview_apply_and_reuse(configure_project):
     ],
 )
 def test_sta_artifact_attribution(tmp_path, cell, net, check, category):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "flow.json").write_text(
+        json.dumps({"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]})
+    )
     analysis = tmp_path / "sta_ecc/analysis"
     analysis.mkdir(parents=True)
     path = {
@@ -278,6 +283,15 @@ def test_stage_only_diagnosis_retains_attribution_within_wire_budget(tmp_path):
             }
         ]
     }
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/flow.json").write_text(
+        json.dumps({"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]})
+    )
+    analysis = tmp_path / "sta_ecc/analysis"
+    analysis.mkdir(parents=True)
+    (analysis / "sta_timing_issues.json").write_text(
+        json.dumps({"issues": result["criticalPaths"]})
+    )
     enrich_diagnosis(result, Mock(), [], tmp_path, tmp_path / "ecc.toml")
     assert result["criticalPaths"] == [{"pathId": "p", "stageCount": 500}]
     assert result["staAttribution"][0]["cellDelayNs"] == 125

@@ -8,6 +8,7 @@ from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.knobs import STRATEGY, assignments, catalog_for_session
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
 from ecos_agent.adapters.ecc_backend.quality import COMPLETE, read_snapshot, step_states
+from ecos_agent.adapters.ecc_backend.signoff import verify_lec
 from ecos_agent.contracts.catalog import BUDGET
 from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.core.models import Arguments
@@ -21,7 +22,7 @@ from ecos_agent.sessions.standalone.evidence import (
     progress,
     snapshot_evidence,
 )
-from ecos_agent.sessions.standalone.goals import resolve_goals
+from ecos_agent.sessions.standalone.goals import downstream_steps, resolve_goals
 from ecos_agent.sessions.standalone.managed import managed_planner
 from ecos_agent.sessions.standalone.planner import active_stages, blocker, categories, proposals
 from ecos_agent.sessions.standalone.project_quality import preview, review_completed
@@ -95,6 +96,7 @@ def refresh(project: LocalProject, state: Arguments, runner: EccSubprocessRunner
     if state["status"] not in ACTIVE:
         return
     state["wallSec"] = elapsed(state)
+    completed = False
     for c in state["rounds"][-1]["candidates"]:
         if c["status"] in DONE:
             continue
@@ -102,11 +104,14 @@ def refresh(project: LocalProject, state: Arguments, runner: EccSubprocessRunner
             continue
         metrics, steps, revision = evidence(project, c["workspaceId"], state["toStep"])
         c["metrics"] = metrics
-        c["progress"] = progress(steps, state["fromStep"], state["toStep"])
+        c["progress"] = progress(
+            steps, state["fromStep"], state["toStep"], project.workspace(c["workspaceId"])
+        )
         if state["plannerMode"] == "step_approval":
             if c.get("appliedRevision") is not None and revision == c["appliedRevision"]:
                 continue
             if steps.get(state["toStep"]) in {"Success", "Warning"}:
+                completed = True
                 c.update(status="succeeded", revision=revision)
                 if not verify_runtime(runner, state, "after_run", c):
                     break
@@ -114,7 +119,7 @@ def refresh(project: LocalProject, state: Arguments, runner: EccSubprocessRunner
                     break
             elif any(s in {"Invalid", "Incomplete", "Failed"} for s in steps.values()):
                 c.update(status="failed", revision=revision)
-    rank_finished(state)
+    rank_finished(state, runner if completed else None, project)
 
 
 class LocalTune:
@@ -170,11 +175,14 @@ class LocalTune:
         objective = args.get("objective", "balanced")
         first, last = selected[0], selected[-1]
         metrics, steps, revision = snapshot_evidence(source, snapshot, status, through=last)
+        verify_lec(self.writer.runner, project, workspace, metrics, required)
         check = goal_check(metrics, targets, required)
         satisfied = check["satisfied"] and str(steps[last]).lower() in COMPLETE
+        diagnosis = self.read.diagnose(args)
+        warnings: list[Arguments] = []
+        blocked = blocker(diagnosis, downstream_steps(snapshot, steps, selected), warnings)
+        satisfied = satisfied and not blocked
         skip = satisfied and objective == "balanced"
-        diagnosis = {} if skip else self.read.diagnose(args)
-        blocked = blocker(diagnosis)
         frozen = []
         if not skip and not blocked:
             catalog = self.read.param_list({**args, "all": True})
@@ -253,6 +261,8 @@ class LocalTune:
             _stagnant=0,
             _previousBest=None,
         )
+        if warnings:
+            state["preflightWarnings"] = warnings
         with store.locked(create=True):
             if store.path(state["sessionId"]).exists():
                 raise ToolError("Session ID already exists")

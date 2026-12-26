@@ -1,4 +1,4 @@
-# MCP tools in Contract 1.2.0
+# MCP tools in Contract 1.3.0
 
 Use tools/list for full property schemas. The tables summarize the
 [public contract](../contracts/mcp_contract.v1.json). A dash means there is
@@ -121,12 +121,23 @@ signoff timing. `verifiedSignoffFmaxMhz` stays null. When timing is incomplete,
 available. A `truncated` response omits some details to fit the frame. The
 agent returns no raw timing reports.
 
+Local `ecc_diagnose` reads STA attribution from the current successful
+step. Its `staCoverage` summary keeps endpoint totals separate from sampled
+paths. A null total means the count is unknown. The summary includes up to
+eight coverage rows with separate path-detail and endpoint truncation flags.
+
 ## Optional local profiles
 
 | Tool | Required fields | Default minimum | Purpose |
 | --- | --- | --- | --- |
 | `ecc_fe_check` | — | read-only | Check, inspect, or run the local ECC-FE frontend flow. |
 | `ecc_geom_probe` | path | read-only | Inspect a saved geometry manifest. |
+
+Use `ecc_fe_check` with `{"action":"check","step":"review.timing"}` to
+preflight a Review target. Use `run` with `only` for isolated execution.
+A step-specific `status` request includes a saved `failure` summary when
+ECC-FE can explain a failed step or isolated Review target. Check freshness,
+stale steps and previous success timestamps before reusing downstream results.
 
 ## Action overrides
 

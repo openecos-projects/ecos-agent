@@ -14,7 +14,7 @@ runs. The scheduled workflow compares the latest ECC release and ECC-FE
 checkout. Configure ECC_WEB_CONTRACT_URL with the HTTPS URL of the Web JSON
 snapshot for the live drift check.
 
-Agent version 0.1.0 implements MCP contract 1.2.0. The server is ecc-mcp.
+Agent version 0.1.0 implements MCP contract 1.3.0. The server is ecc-mcp.
 Protocol dates are 2025-03-26 and 2024-11-05. Keep agentVersion, protocol
 date, contractVersion, aiKitVersion, aiContractVersion, eccVersion and
 eccFeVersion independent. Pin the contract digest separately. Record all

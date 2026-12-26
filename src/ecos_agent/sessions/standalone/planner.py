@@ -8,6 +8,7 @@ from ecos_agent.adapters.ecc_backend.knobs import (
     normalized,
     within_constraints,
 )
+from ecos_agent.adapters.ecc_backend.preflight import blocking_records
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.sessions.standalone.managed import select
@@ -32,24 +33,59 @@ def categories(diagnosis: object) -> list[str]:
     ][:5]
 
 
-def blocker(diagnosis: object) -> Arguments:
-    """Distinguish environment and safety stops from repairable quality gates."""
+def _outside(row: Arguments, downstream: set[str]) -> bool:
+    # ECC often sets scope=workspace even for step-specific configuration failures.
+    if (
+        row.get("scope") in ("global", "project")
+        or row.get("category") == "safety"
+        or str(row.get("code", "")).startswith(("workspace.", "workspace_", "project.", "safety."))
+    ):
+        return False
+    cause = row.get("cause_step") or row.get("step")
+    if not cause:
+        cause = {"config-emir": "emir", "pdk-rcx": "rcx"}.get(row.get("code", ""))
+    consumers = [
+        name
+        for key in ("blocked_steps", "affected_steps")
+        for name in row.get(key, [])
+        if isinstance(name, str)
+    ]
+    return bool(cause in downstream and all(name in downstream for name in consumers))
+
+
+def blocker(
+    diagnosis: object, downstream: set[str] | None = None, warnings: list[Arguments] | None = None
+) -> Arguments:
+    """Only downgrade failures known to be entirely downstream of this evaluation."""
     if not isinstance(diagnosis, dict):
         return {}
     circuit = diagnosis.get("circuitBreaker")
     if isinstance(circuit, dict) and circuit.get("halted"):
         return {"stopReason": "circuit_breaker", "circuitBreaker": circuit}
     preflight = diagnosis.get("preflight")
-    if isinstance(preflight, dict) and preflight.get("status") in ("failed", "blocked"):
-        return {
-            "stopReason": "preflight_blocked",
-            "lastFailure": {
-                "code": "preflight_blocked",
-                "failedStep": preflight.get("earliest_blocked_step"),
-                "hint": "Resolve the ECC preflight failure before tuning physical parameters.",
-            },
-        }
-    return {}
+    if not isinstance(preflight, dict):
+        return {}
+    failures = []
+    for record in blocking_records(preflight):
+        if downstream and _outside(record, downstream):
+            if warnings is not None:
+                warnings.append({**record, "severity": "warning", "blocking": False})
+        else:
+            failures.append(record)
+    if not failures:
+        return {}
+    first = failures[0]
+    return {
+        "stopReason": "preflight_blocked",
+        "lastFailure": {
+            **first,
+            "failedStep": first.get("cause_step") or first.get("step"),
+            "hint": first.get("remediation")
+            or first.get("guidance")
+            or "Resolve the ECC preflight failure before tuning physical parameters.",
+        },
+        "preflightBlockers": failures,
+    }
 
 
 def active_stages(selected: list[str], steps: Arguments) -> list[str]:

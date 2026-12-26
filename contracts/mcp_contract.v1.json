@@ -1,6 +1,6 @@
 {
   "serverName": "ecc-mcp",
-  "contractVersion": "1.2.0",
+  "contractVersion": "1.3.0",
   "profiles": {
     "core": [
       "ecc_capabilities",
@@ -1399,6 +1399,21 @@
                 "type": "number"
               },
               "maxIrDropMv": {
+                "type": "number"
+              },
+              "maxVddDropMv": {
+                "type": "number"
+              },
+              "maxVssBounceMv": {
+                "type": "number"
+              },
+              "maxVddDropRatio": {
+                "type": "number"
+              },
+              "maxVssBounceRatio": {
+                "type": "number"
+              },
+              "maxWorstVoltageDeviationRatio": {
                 "type": "number"
               }
             }

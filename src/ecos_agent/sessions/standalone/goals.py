@@ -3,7 +3,7 @@
 from ecos_agent.adapters.ecc_backend.quality import number, required_checks
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
-from ecos_agent.sessions.standalone.contract import TARGETS
+from ecos_agent.sessions.standalone.contract import IR_TARGETS, TARGETS
 from ecos_agent.sessions.standalone.planner import flow_range
 
 
@@ -22,7 +22,7 @@ def resolve_goals(
     needed = []
     if "maxPowerMw" in targets or objective == "power":
         needed.append("power_analysis")
-    if "maxIrDropMv" in targets:
+    if IR_TARGETS.keys() & targets.keys():
         needed.append("emir")
     names = list(steps)
     end = args.get("to", "sta")
@@ -53,9 +53,37 @@ def resolve_goals(
         owner = {
             "maxDieAreaUm2": "pre_floorplan",
             "maxPowerMw": "power_analysis",
-            "maxIrDropMv": "emir",
+            **dict.fromkeys(IR_TARGETS, "emir"),
             "maxDrcCount": "drc",
         }.get(key, "sta")
         if owner not in prefix:
             raise ToolError(f"Tuning target {key} requires the {owner} step")
     return targets, selected, required
+
+
+def downstream_steps(snapshot: Arguments, steps: Arguments, selected: list[str]) -> set[str]:
+    """Follow producer edges, falling back to the full prefix on legacy flows."""
+    names = list(steps)
+    flow = snapshot.get("flow", {})
+    topology = flow.get("topology", {}).get("steps", {})
+    required = set(selected)
+    if not all(name in topology for name in selected):
+        required.update(names[: names.index(selected[-1]) + 1])
+    dependencies = {
+        row["name"]: row.get("depends_on", row.get("dependencies", []))
+        for row in snapshot.get("flow", {}).get("steps", [])
+        if isinstance(row, dict) and isinstance(row.get("name"), str)
+    }
+    pending = list(required)
+    while pending:
+        name = pending.pop()
+        node = topology.get(name, {})
+        deps = dependencies.get(name, [])
+        sources = [node.get("design_source"), *node.get("needs", {}).values()]
+        if isinstance(deps, list):
+            sources.extend(deps)
+        for dep in sources:
+            if isinstance(dep, str) and dep not in required:
+                required.add(dep)
+                pending.append(dep)
+    return set(names) - required

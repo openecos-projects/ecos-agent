@@ -1,8 +1,5 @@
 """Normalize structured step failure and notice evidence for MCP."""
 
-import heapq
-import json
-import math
 import re
 import tomllib
 from collections.abc import Iterable
@@ -17,11 +14,12 @@ from ecos_agent.adapters.ecc_backend.quality import (
     step_states,
 )
 from ecos_agent.adapters.ecc_backend.quality import number as _number
+from ecos_agent.adapters.ecc_backend.sta import timing_evidence
 from ecos_agent.adapters.ecc_backend.triage import attach_qor_v5_summary
 from ecos_agent.contracts.playbook_routing import route_diagnostic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
-from ecos_agent.runtime.filesystem import open_binary, read_bytes
+from ecos_agent.runtime.filesystem import open_binary
 from ecos_agent.security.output_budget import OutputBudgeter, json_text
 from ecos_agent.security.path_guard import PathGuard
 
@@ -102,13 +100,38 @@ def _attribute(path: Arguments) -> Arguments:
     }
 
 
+def extract_sta_attribution(workspace_path: Path) -> list[Arguments]:
+    result: Arguments = {}
+    attach_sta_attribution(result, workspace=workspace_path)
+    return result.get("staAttribution", [])
+
+
 def attach_sta_attribution(
-    result: Arguments, *, workspace: Path | None = None, limit: int = 5
+    result: Arguments,
+    *,
+    workspace: Path | None = None,
+    limit: int = 5,
+    snapshot: Arguments | None = None,
+    steps: Arguments | None = None,
 ) -> None:
     sta = (result.get("qor") or {}).get("sta") or {}
     paths = result.get("criticalPaths") or sta.get("criticalPaths")
-    rows = extract_sta_attribution(workspace) if workspace is not None else []
-    rows = rows or _summarize_paths(paths)
+    if workspace is None:
+        rows = _summarize_paths(paths)
+    else:
+        result.pop("staAttribution", None)
+        result.pop("staCoverage", None)
+        try:
+            if snapshot is None:
+                snapshot = read_snapshot(workspace, workspace.name)
+            local_paths, coverage = timing_evidence(
+                workspace, snapshot, steps or step_states(snapshot)
+            )
+        except (OSError, ValueError):
+            return
+        if coverage:
+            result["staCoverage"] = coverage
+        rows = _summarize_paths(local_paths)
     if rows:
         result.setdefault("staAttribution", rows[:limit])
         if isinstance(paths, list) and not OutputBudgeter(16384).fits_wire_budget(
@@ -125,41 +148,6 @@ def _summarize_paths(paths: object) -> list[Arguments]:
     return (
         [_attribute(p) for p in paths[:5] if isinstance(p, dict)] if isinstance(paths, list) else []
     )
-
-
-def _slack(path: Arguments) -> float:
-    slack = _number(path.get("slack_ns", path.get("slackNs")))
-    return slack if slack is not None else math.inf
-
-
-def extract_sta_attribution(workspace_path: Path) -> list[Arguments]:
-    guard = PathGuard(workspace_path)
-    for pattern in (
-        "*/analysis/sta_timing_issues.json",
-        "*/sta_timing_issues.json",
-        "*/feature/**/timing_paths.json",
-        "*/analysis/timing_paths.json",
-        "*/analysis/timing_summary.json",
-        "*/timing_paths.json",
-        "*/timing_summary.json",
-    ):
-        candidates = []
-        for file in sorted(workspace_path.glob(pattern)):
-            try:
-                file = guard.resolve_unlinked(file)
-                if not file.is_file() or file.stat().st_size > 16 * 1024 * 1024:
-                    continue
-                data = json.loads(read_bytes(file))
-            except (ValueError, OSError):
-                continue
-            if isinstance(data, dict):
-                data = data.get("issues", data.get("paths", data.get("criticalPaths", [])))
-            if isinstance(data, list):
-                candidates.extend(p for p in data if isinstance(p, dict))
-                candidates = heapq.nsmallest(5, candidates, key=_slack)
-        if candidates:
-            return _summarize_paths(candidates)
-    return []
 
 
 def clock_settings(data: Arguments) -> tuple[bool | None, float | None]:
@@ -348,12 +336,14 @@ def enrich_diagnosis(
             if records:
                 result.setdefault("warningEvents", records)
 
-    attach_sta_attribution(result, workspace=workspace)
+    result.pop("staAttribution", None)
+    result.pop("staCoverage", None)
     attach_qor_v5_summary(result, workspace=workspace)
     # Preserve CLI diagnostics even when the optional snapshot is unreadable.
     with suppress(OSError, ValueError):
         snapshot = read_snapshot(workspace, workspace_id or workspace.name)
         steps = step_states(snapshot, rows)
+        attach_sta_attribution(result, workspace=workspace, snapshot=snapshot, steps=steps)
         if metrics := measurements(snapshot, steps, root=workspace):
             result["metrics"] = metrics
             result["metricsSource"] = SNAPSHOT

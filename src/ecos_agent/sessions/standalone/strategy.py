@@ -19,6 +19,7 @@ from ecos_agent.adapters.ecc_backend.knobs import (
 )
 from ecos_agent.adapters.ecc_backend.quality import number, physical_checks
 from ecos_agent.core.models import Arguments
+from ecos_agent.sessions.standalone.contract import IR_TARGETS
 
 
 def focus(metrics: Arguments, objective: str, targets: Arguments, categories: list[str]) -> str:
@@ -63,7 +64,10 @@ def focus(metrics: Arguments, objective: str, targets: Arguments, categories: li
         return "area"
     if metrics.get("powerMw", 0) > targets.get("maxPowerMw", float("inf")):
         return "power"
-    if metrics.get("irDropMv", 0) > targets.get("maxIrDropMv", float("inf")):
+    if any(
+        key in targets and field in metrics and metrics[field] > targets[key]
+        for key, field in IR_TARGETS.items()
+    ):
         return "ir_drop"
     return objective
 

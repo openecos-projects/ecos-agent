@@ -23,6 +23,7 @@ def tune_summary(out: Brief, value: object, _args: Arguments) -> None:
         # No measured winner is distinct from an omitted field.
         out.put("bestCandidateWorkspaceId", None)
     out.update(fields(value, "candidatesEvaluated roundsCount wallSec circuitBreaker lastFailure"))
+    out.add("preflightWarnings", records(value.get("preflightWarnings"))[:3])
     out.update(fields(value, "fromStep toStep plannerMode objective currentRound runtimeCheck"))
     out.update(fields(value, "lastTimingTradeoff bestProjectComparison"))
     rounds = records(value.get("rounds"))

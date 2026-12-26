@@ -16,7 +16,7 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 | --- | --- | --- |
 | `ecc_project_info` | `{}` | 找到基线工作区，核对工程中已有的 `specTargets`。 |
 | `ecc_workspace_status` | `{"workspaceId":"baseline"}` | 核对已完成、失败和待执行的步骤。 |
-| `ecc_diagnose` | `{"workspaceId":"baseline"}` | 排查失败原因。若预检被阻断或已触发熔断，先处理对应问题。 |
+| `ecc_diagnose` | `{"workspaceId":"baseline"}` | 排查失败原因。先处理本次运行范围及其依赖的预检阻断项和全局安全问题。 |
 
 用下面的参数调用 `ecc_tune_session`。示例要求最差 hold 裕量至少 0.030 ns（30 ps），最多两轮，每轮一个候选，整个会话限时两小时。显式传入的目标会覆盖工程里的同名目标，其他受支持的工程目标仍然生效。
 
@@ -52,6 +52,14 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 * 单条 DRC、负时序、单独的早期溢出或 `PRUNE` 提示不会触发扩面积。局部物理问题优先试布局参数。hold 不足优先考虑更高的修复裕量。setup、时钟偏斜、面积和功耗分别考虑综合映射、布局或时钟树参数。不会改 RTL、时钟约束或工艺角。
 * 每个候选从同一个基线派生，累积保留已验证改善的改动。会话默认从综合开始，代次工作区保留这个起点。若显式指定 `from`，只会选择该范围内的参数。默认评估到 STA，功耗或 IR 目标需要相应的后续步骤。显式区间无法测量时会说明原因。启用阶段剪枝后，已提交的实际芯片面积超过指定上限才按面积剪枝。
 
+## 预检与签核
+
+`preflightWarnings` 保留范围外的预检问题。评估到 STA 时可以暂缓解决 EMIR 工艺文件缺失问题。显式请求 EMIR 或设置任一 IR 目标时，必须完成 EMIR。
+
+`maxIrDropMv` 延续 v1 行为，检查电源与地线的最大绝对电压偏差。`maxVddDropMv`、`maxVssBounceMv` 分别检查电源压降和地弹。`maxVddDropRatio`、`maxVssBounceRatio` 和 `maxWorstVoltageDeviationRatio` 使用比例，0.05 表示 5%。只有比例时无法判定毫伏目标。合成和探索性模型仅供参考。
+
+需要布线后等价性检查时，基线和候选均按 ECC 的 `physical_signoff` 配置读取 `lec_proven`。可接受已核验的继承证明或明确豁免。过期或未证明视为失败，未知结果表示证据不足。回执中的 `lecReason` 保留 ECC 的原因。
+
 ## 如何解读结果
 
 **与新版 ECC 的分工。** 若目录提供 `support`，只把可识别、可推荐且未被原生工具明确排除的参数纳入试验。核对 `firstAffected` 与计划步骤。原生支持为 `unknown` 时，允许按目录试验，实际消费和改善仍待验证。派生之前用只读 `ecc report tuning --set` 检查同一基线版本的累计修改。无效、无变化或起点不一致时以 `parameter_preview_failed` 停止。候选的 `parameterPreview.firstAffected` 表示最早受影响步骤，实际执行仍遵循请求范围。
@@ -64,7 +72,7 @@ ecos-agent mcp --mode local --project /path/to/project --policy candidate
 | --- | --- |
 | `baselineGoalSatisfied` | 基线已完成目标阶段并达到本次检查要求。默认均衡目标满足时返回 `baseline_satisfied`，不创建候选。 |
 | `decision` | `focus` 和 `coreUtilization` 说明本轮优先处理的问题和核心利用率决策。`referenceWorkspaceId` 和 `currentValues` 记录本轮参考工作区及待改参数的当前值。每个候选的 `params` 给出相对于原始基线的完整调参差异。 |
-| `progress` | 候选已完成的步数、总步数、最后完成步骤和首个待完成步骤。取自已提交的快照。 |
+| `progress` | 候选已完成的步数、总步数、最后完成步骤和首个待完成步骤。取自已提交的快照。STA 进度事件还可提供 `completedCorners` 和 `totalCorners`。 |
 | `bestCandidateWorkspaceId`、`bestComparison` | 本次搜索保留的参考点及选取依据。没有合格候选时为 `null` 和 `baseline`。并列时保留已有参考点。基线缺少必需证据时，第一个完整测量点可标为 `first_measurement`。 |
 | `improvedOverBaseline` | 有完整基线且获选候选标为 `improved` 时才为 `true`。仅物理违规减少却加重时序违例的点为 `physical_progress_only`，允许继续试验，此标志为 `false`。 |
 | `lastTimingTradeoff` | 最近一次时序取舍的候选、参考点、参数、判定、退化指标和前后数值。即使候选已清理，这条说明仍会保留。 |

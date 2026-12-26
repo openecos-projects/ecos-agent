@@ -198,6 +198,7 @@ def test_ir_report_uses_bounds_and_ignores_uncommitted_or_unknown_paths(tmp_path
         "irModel": "synthetic",
         "irSource": "ir.rpt",
         "irDropMv": 0.05,
+        "vssBounceMv": 0.05,
     }
     assert not measurements(data, {"emir": "stale"}, root=tmp_path)
     assert not measurements({}, {"emir": "Success"}, root=tmp_path)
@@ -342,7 +343,15 @@ def test_signoff_evidence_uses_worst_corner_and_report_units(tmp_path):
         )
     )
     metrics, _, _ = evidence(LocalProject(tmp_path, None), "w")
-    assert metrics == {"setupWnsNs": -0.5, "powerMw": 1.25, "irDropMv": 125, "irSource": "ir.rpt"}
+    assert metrics == {
+        "setupWnsNs": -0.5,
+        "powerMw": 1.25,
+        "irDropMv": 125,
+        "vddDropMv": 125,
+        "vddDropRatio": 0.125,
+        "worstVoltageDeviationRatio": 0.125,
+        "irSource": "ir.rpt",
+    }
     assert goal_check(metrics, {"maxDieAreaUm2": 42, "minSetupWnsNs": 0}) == {
         "satisfied": False,
         "checks": {"maxDieAreaUm2": None, "minSetupWnsNs": False},

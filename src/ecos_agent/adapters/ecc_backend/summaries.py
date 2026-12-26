@@ -2,6 +2,7 @@
 
 from ecos_agent.adapters.ecc_backend.brief import Brief, fields, records
 from ecos_agent.adapters.ecc_backend.knobs import GRID, MODE
+from ecos_agent.adapters.ecc_backend.preflight import diagnostic, preflight_summary
 from ecos_agent.core.models import Arguments
 
 _DIAGNOSTIC = "code category severity cause_step recovery_start_step occurrence_id summary"
@@ -52,6 +53,12 @@ def diagnosis(out: Brief, value: object, args: Arguments) -> None:
     if not isinstance(value, dict):
         return
     out.update(fields(value, "status circuitBreaker recovery_start_step noClock noClockBudgetNs"))
+    if isinstance(value.get("preflight"), dict):
+        preflight = preflight_summary(value["preflight"])
+        if not out.put("preflight", preflight) and "blockers" in preflight:
+            preflight["blockers"] = preflight["blockers"][:1]
+            out.put("preflight", preflight)
+    out.update(fields(value, "staCoverage"))
     cause = fields(value.get("root_cause"), _DIAGNOSTIC)
     if cause:
         out.put("root_cause", cause)
@@ -61,9 +68,6 @@ def diagnosis(out: Brief, value: object, args: Arguments) -> None:
     out.metrics("metrics", value.get("metrics"))
     out.update(fields(value, "metricsSource workspaceRevision"))
     out.update(fields(value, "checklist flow qor noClockBudgetSource"))
-    preflight = fields(value.get("preflight"), "status earliest_blocked_step")
-    if preflight:
-        out.put("preflight", preflight)
     out.put(
         "hint",
         "Use ecc_read_report with stepId for blocked steps, or ecc_read_log for execution failures.",
@@ -98,7 +102,9 @@ def diagnosis(out: Brief, value: object, args: Arguments) -> None:
         out.add(
             key,
             (
-                fields(r, _DIAGNOSTIC + " step message title", limit=152)
+                diagnostic(r)
+                if r.get("code") in ("pdk-rcx", "config-emir")
+                else fields(r, _DIAGNOSTIC + " step message title", limit=152)
                 for r in records(value.get(key))[: args.get("maxFindings", 5)]
             ),
         )

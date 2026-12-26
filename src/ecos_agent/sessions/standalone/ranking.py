@@ -1,6 +1,9 @@
 """Keep the baseline until a comparable measurement strictly improves it."""
 
+from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.signoff import verify_lec
 from ecos_agent.core.models import Arguments
+from ecos_agent.runtime.project import LocalProject
 from ecos_agent.sessions.standalone.evidence import goal_check, physical_violations, rank
 
 DONE = {"succeeded", "failed", "pruned"}
@@ -70,7 +73,9 @@ def _tradeoff(
     }
 
 
-def rank_finished(state: Arguments) -> None:
+def rank_finished(
+    state: Arguments, runner: EccSubprocessRunner | None = None, project: LocalProject | None = None
+) -> None:
     candidates = [c for r in state["rounds"] for c in r["candidates"]]
     state["candidatesEvaluated"] = sum(c["status"] in DONE for c in candidates)
     targets, objective = state["targets"], state["objective"]
@@ -90,6 +95,8 @@ def rank_finished(state: Arguments) -> None:
             continue
         candidate.pop("_tradeoff", None)
         metrics = candidate["metrics"]
+        if runner is not None and project is not None:
+            verify_lec(runner, project, candidate["workspaceId"], metrics, required)
         check = goal_check(metrics, targets, required)
         candidate["goalSatisfied"] = check["satisfied"]
         project_check = candidate.get("projectComparison", {})

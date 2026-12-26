@@ -31,6 +31,7 @@ def expired(state: Arguments) -> bool:
 def finish_round(engine: LocalTune, project: LocalProject, state: Arguments, store: Store) -> None:
     if not verify_runtime(engine.writer.runner, state, "before_cleanup"):
         return
+    rank_finished(state, engine.writer.runner, project)
     best = state["bestCandidateWorkspaceId"]
     budget = state["budget"]
     state["_stagnant"] = state["_stagnant"] + 1 if best == state["_previousBest"] else 0
@@ -133,7 +134,9 @@ def drive(engine: LocalTune, store: Store, session_id: str) -> None:
                         candidate["status"] = "running"
                     code = child.poll()
                     metrics, steps, revision = evidence(project, name, state["toStep"])
-                    candidate["progress"] = progress(steps, state["fromStep"], state["toStep"])
+                    candidate["progress"] = progress(
+                        steps, state["fromStep"], state["toStep"], project.workspace(name)
+                    )
                     candidate["metrics"] = metrics
                     if code is not None:
                         succeeded = code == 0 and steps.get(state["toStep"]) in {
@@ -149,7 +152,7 @@ def drive(engine: LocalTune, store: Store, session_id: str) -> None:
                             rank_finished(state)
                         elif succeeded:
                             review_completed(engine.writer.runner, project, state, candidate)
-                            rank_finished(state)
+                            rank_finished(state, engine.writer.runner, project)
                         else:
                             detail = failure_detail(code, output.text() if output else "", steps)
                             candidate["failure"] = detail
