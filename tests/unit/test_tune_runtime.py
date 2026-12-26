@@ -3,9 +3,9 @@
 import json
 import sys
 import time
-from pathlib import Path
 
 import pytest
+from ecc_fixture import tune_cli_source, write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.bootstrap import _discover
@@ -65,9 +65,9 @@ def test_losing_the_version_report_invalidates_known_identity(tmp_path):
     runner = make_runner(tmp_path)
     install(tmp_path / "ecc", "from pathlib import Path\nprint(Path('report').read_text())")
     version = tmp_path / "report"
-    version.write_text('{"version":"1","time":"a"}')
+    write_json(version, {"version": "1", "time": "a"})
     state = {"_eccRuntime": identify(runner)}
-    version.write_text('{"version":"1","time":"b"}')
+    write_json(version, {"version": "1", "time": "b"})
     assert verify_runtime(runner, state, "before_run")
     version.write_text("unknown")
     assert not verify_runtime(runner, state, "before_run")
@@ -75,22 +75,22 @@ def test_losing_the_version_report_invalidates_known_identity(tmp_path):
 
 
 def client(tmp_path, trigger):
-    source = Path(__file__).with_name("tune_cli.py").read_text()
+    source = tune_cli_source(tmp_path)
     command = tmp_path / "ecc"
     extra = f"""
 if args[0] == {trigger!r} and (args[0] == "run" or args[1] == "apply"):
     (root/"version").write_text("private-new-build")
 """
     install(command, source + extra)
-    (tmp_path / "project.json").write_text(
-        json.dumps({"workspaces": [{"workspace_id": "base", "workspace_path": "base"}]})
+    write_json(
+        tmp_path / "project.json",
+        {"workspaces": [{"workspace_id": "base", "workspace_path": "base"}]},
     )
     base = tmp_path / "base/home/engineering-snapshot.json"
     base.parent.mkdir(parents=True)
-    base.write_text(
-        json.dumps(
-            {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]}
-        )
+    write_json(
+        base,
+        {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]},
     )
     _, registry = _discover(
         _parser().parse_args(

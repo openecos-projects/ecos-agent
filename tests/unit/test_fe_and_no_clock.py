@@ -5,6 +5,7 @@ from subprocess import CompletedProcess
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.read import LocalRead
@@ -80,7 +81,7 @@ def test_fe_qor_and_coverage_from_failed_simulation(frontend, tmp_path, action):
     detail = tmp_path / "run/review/report/frontend_detail.json"
     detail.parent.mkdir(parents=True)
     issue = {"source": "rtl/top.sv", "line": 17, "severity": "warning", "detail": "Check fanout"}
-    detail.with_name("rtl_review.json").write_text(json.dumps({"issues": [issue] * 25}))
+    write_json(detail.with_name("rtl_review.json"), {"issues": [issue] * 25})
     metrics = {
         "passed_case_count": 4,
         "failed_case_count": 1,
@@ -237,7 +238,7 @@ def test_clockless_project_diagnostics(tmp_path, frequency, budget, source):
         "name": "combinational",
         "workspaces": [{"workspace_id": "w", "workspace_path": "w"}],
     }
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     config = "[flow]\nno_clock = true\n"
     if frequency is not None:
         config += f"[design]\nfrequency_mhz = {frequency}\n"
@@ -271,7 +272,7 @@ def test_clockless_project_diagnostics(tmp_path, frequency, budget, source):
 @pytest.mark.parametrize("source", ["params", "status", "diagnose"])
 def test_clockless_budget_from_workspace_or_cli(tmp_path, source):
     manifest = {"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]}
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     (tmp_path / "ecc.toml").write_text("[flow]\nno_clock = false\n[design]\nfrequency_mhz = 100\n")
     settings = {"flow": {"no_clock": True}, "design": {"frequency_mhz": 250}}
     if source == "params":

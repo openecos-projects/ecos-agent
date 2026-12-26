@@ -19,7 +19,7 @@ from ecos_agent.runtime.discovery import discover, resolve_ecc_bin
 from ecos_agent.runtime.filesystem import read_bytes
 from ecos_agent.runtime.launch import agent_command
 from ecos_agent.runtime.process import run_bounded
-from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.path_guard import PathGuard, write_atomic
 from ecos_agent.security.redaction import redact
 from ecos_agent.sessions.provider import ownership
 from ecos_agent.sessions.standalone.store import Store
@@ -139,7 +139,7 @@ def test_session_owner_pinned(tmp_path):
         store.save(data)
         assert store.load(session) == data
         data["provider"] = "studio"
-        store.path(session).write_text(json.dumps(data))
+        write_atomic(store.guard, store.path(session), json.dumps(data))
         with pytest.raises(ToolError, match="provider"):
             store.load(session)
 

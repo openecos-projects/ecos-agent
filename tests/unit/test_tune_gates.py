@@ -5,6 +5,7 @@ from subprocess import CompletedProcess
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
@@ -92,28 +93,26 @@ def test_legacy_and_topology_dependencies():
 
 @pytest.fixture
 def project(tmp_path):
-    (tmp_path / "project.json").write_text(
-        json.dumps(
-            {
-                "workspaces": [{"workspace_id": "base", "workspace_path": "base"}],
-            }
-        )
+    write_json(
+        tmp_path / "project.json",
+        {
+            "workspaces": [{"workspace_id": "base", "workspace_path": "base"}],
+        },
     )
     home = tmp_path / "base/home"
     home.mkdir(parents=True)
-    (home / "engineering-snapshot.json").write_text(
-        json.dumps(
-            {
-                "flow": {
-                    "steps": [
-                        {"name": name, "state": "Success"}
-                        for name in ("synthesis", "post_route_lec", "rcx", "sta", "emir")
-                    ]
-                },
-                "metrics": [{"id": "sta_setup_wns", "value": 1, "unit": "ns"}],
-                "checklist": {"items": [{"id": "artifact.post_route_lec.result", "state": "pass"}]},
-            }
-        )
+    write_json(
+        home / "engineering-snapshot.json",
+        {
+            "flow": {
+                "steps": [
+                    {"name": name, "state": "Success"}
+                    for name in ("synthesis", "post_route_lec", "rcx", "sta", "emir")
+                ]
+            },
+            "metrics": [{"id": "sta_setup_wns", "value": 1, "unit": "ns"}],
+            "checklist": {"items": [{"id": "artifact.post_route_lec.result", "state": "pass"}]},
+        },
     )
     return LocalProject(tmp_path, None)
 

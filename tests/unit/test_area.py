@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.bootstrap import _discover
 from ecos_agent.cli.mcp import _parser
@@ -67,7 +68,7 @@ def test_complete(backend, tmp_path):
         output = Path(argv[-2])
         assert output.is_dir() and not output.is_relative_to(project)
         assert output.stat().st_mode & 0o077 == 0
-        (output / "measurement.json").write_text("{}")
+        write_json(output / "measurement.json", {})
         assert argv == [
             sys.executable,
             "area-estimate",

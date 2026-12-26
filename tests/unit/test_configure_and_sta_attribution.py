@@ -1,10 +1,10 @@
-import json
 import sys
 import tomllib
 from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
@@ -171,8 +171,8 @@ def test_configure_preview_apply_and_reuse(configure_project):
 def test_sta_artifact_attribution(tmp_path, cell, net, check, category):
     home = tmp_path / "home"
     home.mkdir()
-    (home / "flow.json").write_text(
-        json.dumps({"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]})
+    write_json(
+        home / "flow.json", {"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]}
     )
     analysis = tmp_path / "sta_ecc/analysis"
     analysis.mkdir(parents=True)
@@ -185,7 +185,7 @@ def test_sta_artifact_attribution(tmp_path, cell, net, check, category):
             {"kind": "net_arc", "incremental_delay_ns": net, "fanout": 9},
         ],
     }
-    (analysis / "sta_timing_issues.json").write_text(json.dumps({"issues": [path] * 7}))
+    write_json(analysis / "sta_timing_issues.json", {"issues": [path] * 7})
     result = {}
     enrich_diagnosis(result, Mock(), [], tmp_path, tmp_path / "ecc.toml")
     rows = result["staAttribution"]
@@ -284,14 +284,13 @@ def test_stage_only_diagnosis_retains_attribution_within_wire_budget(tmp_path):
         ]
     }
     (tmp_path / "home").mkdir()
-    (tmp_path / "home/flow.json").write_text(
-        json.dumps({"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]})
+    write_json(
+        tmp_path / "home/flow.json",
+        {"steps": [{"name": "sta", "state": "Success", "directory": "sta_ecc"}]},
     )
     analysis = tmp_path / "sta_ecc/analysis"
     analysis.mkdir(parents=True)
-    (analysis / "sta_timing_issues.json").write_text(
-        json.dumps({"issues": result["criticalPaths"]})
-    )
+    write_json(analysis / "sta_timing_issues.json", {"issues": result["criticalPaths"]})
     enrich_diagnosis(result, Mock(), [], tmp_path, tmp_path / "ecc.toml")
     assert result["criticalPaths"] == [{"pathId": "p", "stageCount": 500}]
     assert result["staAttribution"][0]["cellDelayNs"] == 125
@@ -301,65 +300,63 @@ def test_stage_only_diagnosis_retains_attribution_within_wire_budget(tmp_path):
 def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    (home / "qor_report.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 3,
-                "scoring_engine": "qor-v4",
-                "feasibility": {
-                    "status": "PHYSICAL_FAIL",
-                    "verdict": "TIMING_FAIL",
-                    "failure_domain": "timing_only",
-                    "closure_gap": "Setup -0.024 ns (0 DRC, 0 LVS)",
-                    "gates": [],
-                },
-                "quality_potential_summary": {
-                    "score": 78.4,
-                    "status": "YELLOW",
-                    "profile": "balanced",
-                    "weights": {},
-                },
-                "pre_route_early_warning": {
-                    "triggered": True,
-                    "severity": "WATCH",
-                    "reasons": ["std_ut=0.86 exceeds watch_std_ut=0.846"],
-                    "recommended_action": "Reduce core_util or hold_margin",
-                    "rerun_from_step": "pre_floorplan",
-                },
-                "critical_path_anatomy": {
-                    "worst_corner": "MAX_125/Cworst",
-                    "slack_ns": -0.024,
-                    "logic_levels": 12,
-                    "buffer_count": 3,
-                    "cell_delay_pct": 0.72,
-                    "net_delay_pct": 0.28,
-                    "is_io_path": False,
-                    "bottleneck_class": "logic_dominated",
-                    "start_point": "u_alu/a_reg:Q",
-                    "end_point": "u_alu/y_reg:D",
-                },
-                "power": {
-                    "normalized_uw_per_mhz_kgate": 1.664,
-                    "advisory_band": "TYPICAL",
-                    "reference_kind": "pdk_normalized",
-                },
-                "prescriptions": [
-                    {
-                        "priority_rank": 1,
-                        "priority_tier": 4,
-                        "root_cause_code": "setup.caused_by_hold_bloat",
-                        "title": "Relax hold_margin to recover setup",
-                        "rerun_from_step": "timing_optimization",
-                        "recommended_recipe": "timing_9t",
-                        "param_patch": {"timing_opt.hold_margin": 0.05},
-                        "expected_impact": "Fmax +5.45%",
-                        "guardrails": ["Do not set hold_margin=0.0"],
-                        "confidence": "HIGH",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
+    write_json(
+        home / "qor_report.json",
+        {
+            "schema_version": 3,
+            "scoring_engine": "qor-v4",
+            "feasibility": {
+                "status": "PHYSICAL_FAIL",
+                "verdict": "TIMING_FAIL",
+                "failure_domain": "timing_only",
+                "closure_gap": "Setup -0.024 ns (0 DRC, 0 LVS)",
+                "gates": [],
+            },
+            "quality_potential_summary": {
+                "score": 78.4,
+                "status": "YELLOW",
+                "profile": "balanced",
+                "weights": {},
+            },
+            "pre_route_early_warning": {
+                "triggered": True,
+                "severity": "WATCH",
+                "reasons": ["std_ut=0.86 exceeds watch_std_ut=0.846"],
+                "recommended_action": "Reduce core_util or hold_margin",
+                "rerun_from_step": "pre_floorplan",
+            },
+            "critical_path_anatomy": {
+                "worst_corner": "MAX_125/Cworst",
+                "slack_ns": -0.024,
+                "logic_levels": 12,
+                "buffer_count": 3,
+                "cell_delay_pct": 0.72,
+                "net_delay_pct": 0.28,
+                "is_io_path": False,
+                "bottleneck_class": "logic_dominated",
+                "start_point": "u_alu/a_reg:Q",
+                "end_point": "u_alu/y_reg:D",
+            },
+            "power": {
+                "normalized_uw_per_mhz_kgate": 1.664,
+                "advisory_band": "TYPICAL",
+                "reference_kind": "pdk_normalized",
+            },
+            "prescriptions": [
+                {
+                    "priority_rank": 1,
+                    "priority_tier": 4,
+                    "root_cause_code": "setup.caused_by_hold_bloat",
+                    "title": "Relax hold_margin to recover setup",
+                    "rerun_from_step": "timing_optimization",
+                    "recommended_recipe": "timing_9t",
+                    "param_patch": {"timing_opt.hold_margin": 0.05},
+                    "expected_impact": "Fmax +5.45%",
+                    "guardrails": ["Do not set hold_margin=0.0"],
+                    "confidence": "HIGH",
+                }
+            ],
+        },
     )
     result = {}
     enrich_diagnosis(result, Mock(), [], tmp_path, tmp_path / "ecc.toml")

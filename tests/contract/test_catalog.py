@@ -11,6 +11,7 @@ from ecos_agent.cli.mcp import _parser
 from ecos_agent.contracts.catalog import TOOLS
 from ecos_agent.contracts.exporter import check
 from ecos_agent.contracts.loader import CONTRACT, RAW
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.protocol.jsonrpc import RpcError
 from ecos_agent.security.output_budget import OutputBudgeter
 from ecos_agent.sessions.provider import ownership
@@ -40,7 +41,7 @@ def test_publication():
 def test_distribution_drift(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("contracts").mkdir()
-    Path("contracts/mcp_contract.v1.json").write_bytes(RAW + b" ")
+    write_bytes_atomic(Path("contracts/mcp_contract.v1.json"), RAW + b" ")
     with pytest.raises(ValueError, match="differs"):
         check()
 

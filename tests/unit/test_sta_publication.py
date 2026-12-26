@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.read import LocalRead
 from ecos_agent.sessions.standalone.evidence import progress
@@ -9,7 +10,7 @@ from ecos_agent.sessions.standalone.evidence import progress
 
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data))
+    write_json(path, data)
 
 
 def path(name, slack):

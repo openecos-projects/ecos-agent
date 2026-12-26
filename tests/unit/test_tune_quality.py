@@ -1,6 +1,5 @@
-import json
-
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.quality import measurements, read_snapshot
 from ecos_agent.core.errors import ToolError
@@ -111,9 +110,7 @@ def test_stale_and_missing_steps_do_not_earn_credit(tmp_path):
     )
     assert steps["sta"] == "stale" and metrics == {}
     (tmp_path / "home").mkdir()
-    (tmp_path / "home/engineering-snapshot.json").write_text(
-        json.dumps({"workspaceId": "different"})
-    )
+    write_json(tmp_path / "home/engineering-snapshot.json", {"workspaceId": "different"})
     with pytest.raises(ToolError):
         read_snapshot(tmp_path, "base")
 
@@ -320,27 +317,24 @@ def test_signoff_evidence_uses_worst_corner_and_report_units(tmp_path):
     from ecos_agent.runtime.project import LocalProject
     from ecos_agent.sessions.standalone.evidence import evidence
 
-    (tmp_path / "project.json").write_text(
-        json.dumps({"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]})
+    write_json(
+        tmp_path / "project.json", {"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]}
     )
     report_dir = tmp_path / "w/20_emir_ecc/report"
     report_dir.mkdir(parents=True)
     (report_dir / "ir.rpt").write_text("#voltage #ideal_volt\n0.875 1.0 VDD ( 0, 1 ) M1\n")
     home = tmp_path / "w/home"
     home.mkdir()
-    (home / "engineering-snapshot.json").write_text(
-        json.dumps(
-            {
-                "metrics": [
-                    {"id": "sta_setup_wns", "value": 1, "unit": "ns"},
-                    {"id": "sta_setup_wns", "value": -0.5, "unit": "ns"},
-                ],
-                "qorSnapshotExtension": {"power": {"totalUw": 1250}},
-                "flow": {
-                    "steps": [{"name": "emir", "state": "Success", "directory": "20_emir_ecc"}]
-                },
-            }
-        )
+    write_json(
+        home / "engineering-snapshot.json",
+        {
+            "metrics": [
+                {"id": "sta_setup_wns", "value": 1, "unit": "ns"},
+                {"id": "sta_setup_wns", "value": -0.5, "unit": "ns"},
+            ],
+            "qorSnapshotExtension": {"power": {"totalUw": 1250}},
+            "flow": {"steps": [{"name": "emir", "state": "Success", "directory": "20_emir_ecc"}]},
+        },
     )
     metrics, _, _ = evidence(LocalProject(tmp_path, None), "w")
     assert metrics == {

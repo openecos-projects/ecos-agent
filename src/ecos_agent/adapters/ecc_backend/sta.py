@@ -126,8 +126,8 @@ def timing_evidence(
     issues = guard.resolve_unlinked(directory / "analysis/sta_timing_issues.json")
     if issues.is_file():
         with suppress(ValueError, OSError):
-            data = json.loads(read_bytes(issues))
-            if isinstance(data, dict) and isinstance(data.get("issues"), list):
+            data = read_object(issues)
+            if isinstance(data.get("issues"), list):
                 return heapq.nsmallest(5, _paths(data), key=_slack), _coverage(data)
     feature = guard.resolve_unlinked(directory / "feature")
     manifest = guard.resolve_unlinked(feature / "sta_published_corners.json")

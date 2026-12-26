@@ -17,6 +17,7 @@ from ecos_agent.adapters.ecc_backend.mpc import validate_mpc
 from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
 from ecos_agent.adapters.rtl import files as local_files
 from ecos_agent.adapters.rtl import simulation as local_sim
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import open_binary
@@ -241,5 +242,5 @@ def import_macro_content(
 ) -> object:
     with tempfile.TemporaryDirectory(prefix="ecc-macro-") as tmp:
         path = Path(tmp) / "macro_location.tcl"
-        path.write_text(content, encoding="utf-8")
+        write_bytes_atomic(path, content.encode())
         return runner.run("macro", "import", *args, "--", str(path))

@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.core.models import PolicyTier
 from ecos_agent.security.output_budget import OutputBudgeter
@@ -36,24 +37,23 @@ def test_workspace_ids_reject_invalid_names(name):
 
 
 def test_candidate_manifest_lineage_and_baseline(tmp_path):
-    (tmp_path / "project.json").write_text(
-        json.dumps(
-            {
-                "workspaces": [
-                    {"workspace_id": "named", "tags": ["ai_candidate"]},
-                    {
-                        "workspace_id": "variant",
-                        "source_workspace_id": "default",
-                        "status": "success",
-                    },
-                    {
-                        "workspace_id": "cand_baseline",
-                        "source_workspace_id": "default",
-                        "status": "baseline",
-                    },
-                ]
-            }
-        )
+    write_json(
+        tmp_path / "project.json",
+        {
+            "workspaces": [
+                {"workspace_id": "named", "tags": ["ai_candidate"]},
+                {
+                    "workspace_id": "variant",
+                    "source_workspace_id": "default",
+                    "status": "success",
+                },
+                {
+                    "workspace_id": "cand_baseline",
+                    "source_workspace_id": "default",
+                    "status": "baseline",
+                },
+            ]
+        },
     )
     assert [
         is_candidate_workspace(name, tmp_path)

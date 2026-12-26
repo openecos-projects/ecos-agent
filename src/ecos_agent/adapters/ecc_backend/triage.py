@@ -1,13 +1,11 @@
 """Extract bounded QoR V5 triage from the local workspace report."""
 
-import json
 from pathlib import Path
 
 from ecos_agent.adapters.ecc_backend.knobs import EXCLUDED_RECOMMENDATIONS
 from ecos_agent.adapters.ecc_backend.quality import number as _number
 from ecos_agent.core.models import Arguments
-from ecos_agent.runtime.filesystem import read_bytes
-from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.path_guard import PathGuard, read_object
 
 
 def attach_qor_v5_summary(result: Arguments, *, workspace: Path) -> None:
@@ -17,10 +15,10 @@ def attach_qor_v5_summary(result: Arguments, *, workspace: Path) -> None:
         report_path = guard.resolve_unlinked("home/qor_report.json")
         if not report_path.is_file() or report_path.stat().st_size > 4 * 1024 * 1024:
             return
-        report = json.loads(read_bytes(report_path))
+        report = read_object(report_path)
     except (OSError, ValueError):
         return
-    if not isinstance(report, dict) or report.get("schema_version") != 3:
+    if report.get("schema_version") != 3:
         return
 
     triage: Arguments = {}

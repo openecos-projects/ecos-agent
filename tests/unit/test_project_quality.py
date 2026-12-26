@@ -3,10 +3,10 @@
 import json
 import sys
 import time
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import tune_cli_source, write_json
 
 from ecos_agent.adapters.ecc_backend.knobs import MARGIN, SKEW, catalog_for_session
 from ecos_agent.adapters.ecc_backend.quality import measurements
@@ -153,35 +153,6 @@ def test_input_proof_requires_a_deliberate_backend_opt_in(monkeypatch):
 
 def client(root, match):
     binary = root / "ecc"
-    code = Path(__file__).with_name("tune_cli.py").read_text()
-    extra = """
-if args[:2]==["param","list"]:
-    for row in result:
-        if row["param"]=="placement:place.target_density":
-            row.update(firstAffected="placement",value=.4,support=SUPPORT)
-if args[0]=="run":
-    assert os.environ["ECC_TUNING_VERIFY_INPUTS"]=="1"
-    file=root/name/"home/engineering-snapshot.json"
-    snap=json.loads(file.read_text())
-    snap["metrics"].extend(COVERAGE)
-    snap["metrics"][0]["value"]=.01
-    file.write_text(json.dumps(snap))
-if args[:2]==["report","tuning"]:
-    wid=args[args.index("--workspace")+1]
-    quality=dict(schemaVersion=1,workspaceId=wid,workspaceRevision=15 if wid=="base" else 3)
-    if wid=="base":
-        assert "--set=placement:place.target_density=0.65" in args
-        point=dict(key="placement:place.target_density",before=.4,after=.65,
-                    changed=MATCH!="noop",firstAffected="placement")
-        quality["parameters"]=dict(preview=dict(valid=True,changes=[point],errors=[],firstAffected="placement"))
-    else:
-        assert "--compare=base" in args
-        quality["states"]=dict(gate="warning",delivery="not_requested",
-            eligibility="excluded" if MATCH=="excluded" else "review")
-        quality["comparison"]=dict(baselineId="base",
-            match=MATCH if MATCH!="excluded" else "verified",reasons=["tools_changed","/private/path"])
-    result=[dict(quality=quality)]
-"""
     coverage = [
         dict(id="sta_" + k, value=n, unit="count")
         for k, n in (
@@ -190,25 +161,21 @@ if args[:2]==["report","tuning"]:
             ("missing_corner_count", 0),
         )
     ]
-    code = code.replace('assert args[0] == "log"', 'assert args[0] in ("log","report")')
-    head = f"#!{sys.executable}\nimport os\nMATCH={match!r}\nCOVERAGE={coverage!r}\nSUPPORT={SUPPORT!r}\n"
-    binary.write_text(
-        head + code.replace("print(json.dumps(result))", extra + "\nprint(json.dumps(result))")
-    )
+    write_json(root / "quality.json", dict(match=match, coverage=coverage, support=SUPPORT))
+    binary.write_text(f"#!{sys.executable}\n" + tune_cli_source(root))
     binary.chmod(0o700)
-    (root / "project.json").write_text(
-        json.dumps({"workspaces": [{"workspace_id": "base", "workspace_path": "base"}]})
+    write_json(
+        root / "project.json", {"workspaces": [{"workspace_id": "base", "workspace_path": "base"}]}
     )
     base = root / "base/home/engineering-snapshot.json"
     base.parent.mkdir(parents=True)
-    base.write_text(
-        json.dumps(
-            {
-                "workspaceId": "base",
-                "workspaceRevision": 15,
-                "metrics": [{"id": "sta_setup_wns", "unit": "ns", "value": -2}, *coverage],
-            }
-        )
+    write_json(
+        base,
+        {
+            "workspaceId": "base",
+            "workspaceRevision": 15,
+            "metrics": [{"id": "sta_setup_wns", "unit": "ns", "value": -2}, *coverage],
+        },
     )
     _, registry = _discover(
         _parser().parse_args(

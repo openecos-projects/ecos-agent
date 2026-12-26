@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
@@ -16,21 +17,20 @@ from ecos_agent.core.models import PolicyTier
 @pytest.fixture
 def project(tmp_path):
     manifest = tmp_path / "project.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "name": "gcd",
-                "project_id": "gcd",
-                "workspaces": [
-                    {"workspace_id": "default", "workspace_path": "base"},
-                    {
-                        "workspace_id": "candidate",
-                        "workspace_path": "variant",
-                        "source_workspace_id": "default",
-                    },
-                ],
-            }
-        )
+    write_json(
+        manifest,
+        {
+            "name": "gcd",
+            "project_id": "gcd",
+            "workspaces": [
+                {"workspace_id": "default", "workspace_path": "base"},
+                {
+                    "workspace_id": "candidate",
+                    "workspace_path": "variant",
+                    "source_workspace_id": "default",
+                },
+            ],
+        },
     )
     for name in ("base", "variant"):
         (tmp_path / name).mkdir()
@@ -105,7 +105,7 @@ def test_candidate_defaults_and_run_enforcement(project, local):
                     "source_workspace_id": args[-2],
                 }
             )
-            manifest.write_text(json.dumps(data))
+            write_json(manifest, data)
         return []
 
     runner.run.side_effect = execute
@@ -190,17 +190,16 @@ def test_local_mpc_metadata_and_ports(project, local, source_metadata, rtl_list)
         "path": "macro",
     }
     manifest["base_design"] = {"rtl_list": rtl_list}
-    path.write_text(json.dumps(manifest))
+    write_json(path, manifest)
     macro_dir = project / "macro"
     macro_dir.mkdir()
-    (macro_dir / "macro.json").write_text(
-        json.dumps(
-            {
-                "interface": "mpc66-v1",
-                "top": "MacroTop",
-                **source_metadata,
-            }
-        )
+    write_json(
+        macro_dir / "macro.json",
+        {
+            "interface": "mpc66-v1",
+            "top": "MacroTop",
+            **source_metadata,
+        },
     )
     rtl = macro_dir / "macro.sv"
     rtl.write_text(

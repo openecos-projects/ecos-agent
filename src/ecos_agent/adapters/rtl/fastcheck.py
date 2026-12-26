@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ecos_agent.adapters.rtl.files import read_text, walk_files
 from ecos_agent.adapters.rtl.source_text import RTL_SUFFIXES, source_path, validate_text
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.discovery import discover
@@ -109,12 +110,13 @@ def _stage(
         target = root / p
         target.parent.mkdir(parents=True, exist_ok=True)
         if p in overrides:
-            target.write_bytes(overrides[p].encode())
+            content = overrides[p].encode()
         else:
             source = guard.resolve_unlinked(p)
             if not source.is_file():
                 raise ToolError(f"Expected an existing RTL file: {p}")
-            target.write_bytes(read_bytes(source))
+            content = read_bytes(source)
+        write_bytes_atomic(target, content)
     return list(
         dict.fromkeys(
             [

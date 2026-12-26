@@ -2,10 +2,10 @@ import json
 import stat
 import sys
 import time
-from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
+from ecc_fixture import tune_cli_source, write_json
 
 from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.bootstrap import _discover
@@ -87,26 +87,22 @@ def test_cloud_routes_and_policy():
 
 # Exercise the real asynchronous process boundary with a small ECC CLI double.
 # Each invocation uses the same manifest and engineering-snapshot shapes as ECC.
-_CLI = Path(__file__).with_name("tune_cli.py").read_text()
-
-
 @pytest.fixture
 def local(tmp_path, monkeypatch):
     monkeypatch.delenv("ECC_TUNE_PLANNER_BIN", raising=False)
     binary = tmp_path / "ecc-test"
-    binary.write_text(f"#!{sys.executable}\n" + _CLI)
+    binary.write_text(f"#!{sys.executable}\n" + tune_cli_source(tmp_path))
     binary.chmod(0o700)
     manifest = {
         "specTargets": {"minSetupWnsNs": 1, "notes": "private"},
         "workspaces": [{"workspace_id": "base", "workspace_path": "base"}],
     }
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     base = tmp_path / "base/home/engineering-snapshot.json"
     base.parent.mkdir(parents=True)
-    base.write_text(
-        json.dumps(
-            {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]}
-        )
+    write_json(
+        base,
+        {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]},
     )
 
     def invoke(args, policy="candidate", *, error=False):
@@ -167,7 +163,7 @@ def test_approval_lifecycle(local, tmp_path):
     data["flow"]["steps"][0]["state"] = "Success"
     data["workspaceRevision"] += 1
     data["metrics"][0]["value"] = 0.5
-    snapshot.write_text(json.dumps(data))
+    write_json(snapshot, data)
     status = invoke({"action": "status", "sessionId": session_id}, "read-only")
     assert status["bestMetrics"] == {"setupWnsNs": 0.5}
     assert status["bestCandidateWorkspaceId"] == winner["workspaceId"]
@@ -251,7 +247,7 @@ def test_fork_with_different_cpu_defaults_stops_before_execution(local, tmp_path
             "placement:place.target_density": 0.60,
         }
     }
-    base.write_text(json.dumps(snapshot))
+    write_json(base, snapshot)
     saved = base.read_bytes()
     result = invoke(
         {"action": "start", "workspaceId": "base", "plannerMode": mode, "candidatesPerRound": 2}
@@ -316,7 +312,7 @@ def test_satisfied_baseline_skips_fork_and_stays_distinct_from_best(local, tmp_p
     invoke, base = local
     d = json.loads(base.read_text())
     d["metrics"][0]["value"] = 1.1
-    base.write_text(json.dumps(d))
+    write_json(base, d)
     result = invoke({"action": "start", "workspaceId": "base"})
     assert result["baselineGoalSatisfied"] and result["stopReason"] == "baseline_satisfied"
     assert not result["bestGoalSatisfied"] and result["bestCandidateWorkspaceId"] is None

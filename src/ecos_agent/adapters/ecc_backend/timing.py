@@ -21,6 +21,7 @@ from ecos_agent.adapters.ecc_backend.measurement_errors import (
     measurement_error,
     warnings_for_output,
 )
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import read_bytes
@@ -73,7 +74,7 @@ def timing_estimate(
                 constraints = read_bytes(PathGuard(project.path).resolve_unlinked(source))
             except (ToolError, OSError):
                 raise invalid_input("Invalid or unreadable project-relative sdc") from None
-            snapshot.write_bytes(constraints)
+            write_bytes_atomic(snapshot, constraints)
             options.extend(("--sdc", str(snapshot)))
         data = run_measurement(
             runner,

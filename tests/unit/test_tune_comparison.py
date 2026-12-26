@@ -1,7 +1,7 @@
-import json
 from pathlib import Path
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.core.errors import BoundaryError
 from ecos_agent.runtime.project import LocalProject
@@ -28,24 +28,23 @@ def snapshot(freq=100, margin=0):
 def store(root: Path, data):
     path = root / "home/engineering-snapshot.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data))
+    write_json(path, data)
 
 
 @pytest.fixture
 def experiment(tmp_path):
-    (tmp_path / "project.json").write_text(
-        json.dumps(
-            {
-                "workspaces": [
-                    {"workspace_id": "base", "workspace_path": "base"},
-                    {
-                        "workspace_id": "cand_one",
-                        "workspace_path": "cand_one",
-                        "source_workspace_id": "base",
-                    },
-                ]
-            }
-        )
+    write_json(
+        tmp_path / "project.json",
+        {
+            "workspaces": [
+                {"workspace_id": "base", "workspace_path": "base"},
+                {
+                    "workspace_id": "cand_one",
+                    "workspace_path": "cand_one",
+                    "source_workspace_id": "base",
+                },
+            ]
+        },
     )
     for key in ("base", "cand_one"):
         root = tmp_path / key

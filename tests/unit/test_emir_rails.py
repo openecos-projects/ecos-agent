@@ -1,6 +1,5 @@
-import json
-
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.quality import measurements
 from ecos_agent.contracts.catalog import TOOLS
@@ -62,7 +61,7 @@ def test_mixed_rails_scan_all_rows_and_preserve_model_advisories(tmp_path, featu
     )
     detail = tmp_path / "emir/feature/emir.step.json"
     detail.parent.mkdir()
-    detail.write_text(json.dumps({"emir": feature}))
+    write_json(detail, {"emir": feature})
     data = {"flow": {"steps": [{"name": "emir", "state": "Success", "directory": "emir"}]}}
     metrics = measurements(data, STEPS, root=tmp_path)
     assert metrics["irDropMv"] == metrics["vssBounceMv"] == 90

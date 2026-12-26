@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,16 @@ class PathGuard:
 
 
 def read_object(path: Path) -> dict[str, Any]:
-    value = json.loads(read_bytes(path))
+    # External tools may truncate and rewrite a live manifest or snapshot.
+    # Reopen through the guard each time, without retrying I/O or schema errors.
+    for delay in (0.005, 0.015, 0.03, None):
+        try:
+            value = json.loads(read_bytes(path))
+            break
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            if delay is None:
+                raise
+            time.sleep(delay)
     if not isinstance(value, dict):
         raise BoundaryError(f"{path.name} must contain a JSON object")
     return value

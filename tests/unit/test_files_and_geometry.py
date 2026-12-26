@@ -1,9 +1,9 @@
 import hashlib
-import json
 import os
 from unittest.mock import Mock, call
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
@@ -22,12 +22,11 @@ def project(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / "hidden.v").write_text("input")
     (tmp_path / "rtl/link.v").symlink_to("top.sv")
-    (tmp_path / "project.json").write_text(
-        json.dumps(
-            {
-                "workspaces": [{"workspace_id": "base", "workspace_path": "workspaces/base"}],
-            }
-        )
+    write_json(
+        tmp_path / "project.json",
+        {
+            "workspaces": [{"workspace_id": "base", "workspace_path": "workspaces/base"}],
+        },
     )
     return tmp_path
 
