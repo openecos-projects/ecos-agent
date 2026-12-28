@@ -1,13 +1,16 @@
 # Diagnose placement and congestion
 
-Use the placement reports and saved geometry to locate the limiting regions.
+In the 17-step flow, PlaceOpt legalizes cells during `placement` and again
+after clock tree insertion in `cts`. It also runs `routing`. Use the reports
+and saved geometry from each step to locate the limiting regions.
 
 ## Read the baseline
 
 1. Call `ecc_workspace_status` for the baseline.
 2. Probe saved geometry with `ecc_geometry_probe` and `query="summary"` first.
-   Use the exact workspace ID. Read placement, legalization, and routing
-   reports for the stage represented by the snapshot.
+   Use the exact workspace ID and match each snapshot to its step report.
+   Historical 22-step workspaces may have a standalone `legalization` report.
+   Use it for read-only diagnosis and comparison.
 3. Check cell density, overflow, utilization, and legality.
 4. Inspect routing layer demand and capacity around the largest hotspots.
 5. Record timing and wirelength evidence from comparable stages.
@@ -17,7 +20,8 @@ Use the placement reports and saved geometry to locate the limiting regions.
 - Check macro channels and pin access before changing global density.
 - Review blockages and padding around high-demand regions.
 - Check that layer restrictions match the intended routing strategy.
-- Review whether density hotspots persist after legalization.
+- Compare density hotspots before and after CTS legalization and check
+  whether the same regions show overflow in `routing`.
 - Use the summary's layer IDs and a hotspot coordinate for a focused point query.
 
 ## Test a focused change

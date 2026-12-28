@@ -12,7 +12,7 @@ from ecos_agent.contracts.metadata import (
     __version__,
 )
 from ecos_agent.core.capabilities import profiles
-from ecos_agent.runtime.discovery import discover_optional_tools, resolve_ecc_bin
+from ecos_agent.runtime.discovery import discover, discover_optional_tools, resolve_ecc_bin
 from ecos_agent.runtime.process import run_bounded
 from ecos_agent.security.output_budget import json_text
 from ecos_agent.security.redaction import redact
@@ -32,9 +32,11 @@ def version(binary: str | None, role: str) -> str | None:
 
 def probe(binary: str | None, as_json: bool) -> None:
     command = resolve_ecc_bin(binary)
+    placeopt = discover("ecc-placeopt")
     optional = discover_optional_tools()
     enabled = profiles(optional)
-    missing = [name for name, path in {"ecc": command, **optional}.items() if not path]
+    executables = {"ecc": command, "ecc-placeopt": placeopt, **optional}
+    missing = [name for name, path in executables.items() if not path]
     data = dict(
         schemaVersion=1,
         agentVersion=__version__,
@@ -46,11 +48,13 @@ def probe(binary: str | None, as_json: bool) -> None:
         profiles=enabled,
         tools=[s.name for group in enabled for s in profile(group)],
         backendAvailable=bool(command),
+        placeoptAvailable=bool(placeopt),
         frontendAvailable=bool(optional["ecc_fe"]),
         frontendOperations=operations(optional["ecc_fe"]),
         cloudProxyAvailable=True,
         missingCapabilities=missing,
         eccVersion=version(command[0] if command else None, "backend"),
+        placeoptVersion=version(placeopt, "backend"),
         eccFeVersion=version(optional["ecc_fe"], "frontend"),
     )
     text = json_text(data)
@@ -61,5 +65,9 @@ def probe(binary: str | None, as_json: bool) -> None:
     else:
         print(f"ecos-agent {__version__}   {SERVER_NAME} contract {CONTRACT_VERSION}   {DIGEST}")
         print("Enabled profiles", ", ".join(enabled))
+        status = "available" if placeopt else "unavailable"
+        if data["placeoptVersion"]:
+            status += f" ({data['placeoptVersion']})"
+        print("PlaceOpt", status)
         print("Unavailable executables", ", ".join(missing) or "none")
         print("Cloud proxy available. Cloud credentials were not tested.")

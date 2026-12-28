@@ -49,6 +49,9 @@
     "backendAvailable": {
       "type": "boolean"
     },
+    "placeoptAvailable": {
+      "type": "boolean"
+    },
     "frontendAvailable": {
       "type": "boolean"
     },
@@ -63,6 +66,12 @@
       }
     },
     "eccVersion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "placeoptVersion": {
       "type": [
         "string",
         "null"

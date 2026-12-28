@@ -1,12 +1,15 @@
 import pytest
+from ecc_fixture import PLACEOPT_STEPS
 
 from ecos_agent.adapters.ecc_backend.knobs import (
     DENSITY,
+    MARGIN,
     MODE,
     PADDING,
     UTIL,
     assignments,
     catalog_for_session,
+    owning_step,
 )
 from ecos_agent.core.errors import ToolError
 from ecos_agent.sessions.standalone.planner import plan_space, proposals
@@ -93,10 +96,7 @@ def test_plan_space_supports_high_leverage_ics55_knobs():
             "value": "balanced",
         },
     ]
-    steps = dict.fromkeys(
-        ["synthesis", "placement", "cts", "timing_optimization", "routing", "sta"]
-    )
-    planned = plan_space(catalog, steps, {}, {})
+    planned = plan_space(catalog, STEPS, {}, {})
     assert {"placement:place.cell_padding_sites": 1} in planned
     assert {"placement:place.routability_opt_flag": 1} in planned
     assert {"placement:place.timing_objective_lane": "timing_slew_cap"} in planned
@@ -110,19 +110,7 @@ def test_plan_space_supports_high_leverage_ics55_knobs():
     assert {"synthesis.strategy": "AREA 6"} not in planned
 
 
-STEPS = dict.fromkeys(
-    (
-        "synthesis",
-        "pre_floorplan",
-        "placement",
-        "cts",
-        "timing_optimization",
-        "routing",
-        "lvs",
-        "drc",
-        "sta",
-    )
-)
+STEPS = dict.fromkeys(PLACEOPT_STEPS)
 PRESSURE = dict(egrOverflow=100, routeViolations=400, drcCount=115, lvsCount=40, routingShorts=39)
 CATALOG = [
     {"param": MODE, "value": "die_util"},
@@ -282,6 +270,23 @@ def test_scoped_effective_value_beats_generic_and_no_op_is_normalized():
         "synthesis.strategy": "AREA 2"
     }
     assert plan_space(CATALOG, STEPS, {"objective": "power"}, {})[0] == {"cts.max_fanout": 16}
+
+
+def test_hold_margin_requires_an_active_owner_in_range():
+    assert owning_step(MARGIN) == "routing"
+    catalog = [{"param": MARGIN, "value": 0}]
+    diagnosis = {"metrics": {"holdWnsNs": -0.1}}
+    for stage in ("routing", "cts", "placement"):
+        args = {"from": stage, "to": stage}
+        assert plan_space(catalog, STEPS, args, diagnosis)[0] == {MARGIN: 0.05}
+        with pytest.raises(ToolError, match="No supported physical"):
+            plan_space(catalog, {**STEPS, stage: "Skipped"}, args, diagnosis)
+    # Explicit active firstAffected outside the selected range must not silently shift downstream.
+    assert owning_step(MARGIN, ["routing", "sta"], {"firstAffected": "cts"}) is None
+    assert (
+        owning_step(MARGIN, ["routing", "sta"], {"firstAffected": "timing_optimization"})
+        == "routing"
+    )
 
 
 def test_range_filters_before_planning_and_assignment_whitelist():

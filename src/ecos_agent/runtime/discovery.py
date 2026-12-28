@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from ecos_agent.security.environment import trusted_path
+from ecos_agent.security.environment import in_bundle, placeopt_overrides, trusted_path
 
 
 def executable(value: str) -> str | None:
@@ -35,7 +35,12 @@ def resolve_ecc_bin(override: str | None = None) -> tuple[str, ...]:
 
 def discover(engine: str) -> str | None:
     candidates = []
-    if engine == "ecc-fe":
+    if engine == "ecc-placeopt":
+        overrides = placeopt_overrides()
+        candidates.append(overrides.get("ECC_PLACEOPT_BINARY", ""))
+        if root := overrides.get("CHIPCOMPILER_ECC_PLACEOPT_ROOT"):
+            candidates.append(str(Path(root) / "bin" / engine))
+    elif engine == "ecc-fe":
         candidates.append(os.getenv("ECOS_FE_CLI", ""))
         for key in ("ECOS_FE_COMPILER_ROOT", "CHIPCOMPILER_ECC_FE_ROOT"):
             if root := os.getenv(key):
@@ -52,9 +57,12 @@ def discover(engine: str) -> str | None:
             for folder in (engine + "/bin/", engine + "/", "bin/", "")
         )
         candidates.append("/opt/ecos/oss-cad-suite/bin/" + engine)
-    return next(
-        (path for candidate in [*candidates, engine] if (path := executable(candidate))), None
-    )
+    for candidate in [*candidates, engine]:
+        path = executable(candidate)
+        # A managed bin directory or PATH entry can contain links into the bundle.
+        if path and not in_bundle(Path(path)):
+            return path
+    return None
 
 
 def discover_optional_tools() -> dict[str, str | None]:

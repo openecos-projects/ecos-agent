@@ -15,6 +15,13 @@ SNAPSHOT = "home/engineering-snapshot.json"
 # from an invalidated step must never count towards a new candidate's goals.
 COMPLETE = {"success", "succeeded", "warning"}
 
+UTILIZATION_FIELDS = {
+    "placement": "placementUtilization",
+    "cts": "ctsUtilization",
+    "routing": "routingUtilization",
+    "timing_optimization": "timingOptUtilization",
+}
+
 # Canonical field, expected unit, conservative corner reduction, owning step.
 _METRICS = {
     "synthesis_cell_count": ("cellCount", "count", max, "synthesis"),
@@ -242,9 +249,8 @@ def measurements(snapshot: Arguments, steps: Arguments, *, root: Path | None = N
                     metrics[corner] = row["corner"][:96]
         elif metric == "effective_std_cell_utilization" and unit == "ratio":
             step = row.get("scope")
-            if step in ("placement", "timing_optimization") and available(steps, step):
-                key = "placementUtilization" if step == "placement" else "timingOptUtilization"
-                metrics[key] = value
+            if isinstance(step, str) and step in UTILIZATION_FIELDS and available(steps, step):
+                metrics[UTILIZATION_FIELDS[step]] = value
         elif unit == "uW":
             for stage in ("power_analysis", "synthesis"):
                 component = metric.removeprefix(stage + "_").removeprefix("power_")

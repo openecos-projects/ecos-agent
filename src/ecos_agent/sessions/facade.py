@@ -33,6 +33,7 @@ from ecos_agent.sessions.standalone.store import Store
 from .provider import STANDALONE, ownership
 
 ACTIVE = {"running", "awaiting_approval"}
+_RETIRED_STEPS = {"preplace", "diff_opt", "diff_sizing", "legalization", "timing_optimization"}
 
 
 def receipt(state: Arguments) -> Arguments:
@@ -169,9 +170,12 @@ class LocalTune:
         runtime = identify(self.writer.runner)
         snapshot = read_snapshot(source, workspace)
         status = self.read.workspace_status(args)
-        targets, selected, required = resolve_goals(
-            project.manifest, step_states(snapshot, status), args
-        )
+        flow = step_states(snapshot, status)
+        if any(name.removeprefix("lec@") in _RETIRED_STEPS for name in flow):
+            raise ToolError(
+                "Historical steps are read-only. Start tuning from a 17-step PlaceOpt workspace."
+            )
+        targets, selected, required = resolve_goals(project.manifest, flow, args)
         objective = args.get("objective", "balanced")
         first, last = selected[0], selected[-1]
         metrics, steps, revision = snapshot_evidence(source, snapshot, status, through=last)

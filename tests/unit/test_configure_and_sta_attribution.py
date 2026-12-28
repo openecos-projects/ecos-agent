@@ -297,7 +297,17 @@ def test_stage_only_diagnosis_retains_attribution_within_wire_budget(tmp_path):
     assert result["staAttribution"][0]["logicLevels"] == 500
 
 
-def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path):
+@pytest.mark.parametrize(
+    "warning_step,owner",
+    [
+        ("pre_floorplan", "routing"),
+        ("placement", "cts"),
+        ("cts", "placement"),
+        ("routing", "routing"),
+        ("legalization", "timing_optimization"),
+    ],
+)
+def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path, warning_step, owner):
     home = tmp_path / "home"
     home.mkdir()
     write_json(
@@ -323,7 +333,7 @@ def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path):
                 "severity": "WATCH",
                 "reasons": ["std_ut=0.86 exceeds watch_std_ut=0.846"],
                 "recommended_action": "Reduce core_util or hold_margin",
-                "rerun_from_step": "pre_floorplan",
+                "rerun_from_step": warning_step,
             },
             "critical_path_anatomy": {
                 "worst_corner": "MAX_125/Cworst",
@@ -348,7 +358,7 @@ def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path):
                     "priority_tier": 4,
                     "root_cause_code": "setup.caused_by_hold_bloat",
                     "title": "Relax hold_margin to recover setup",
-                    "rerun_from_step": "timing_optimization",
+                    "rerun_from_step": owner,
                     "recommended_recipe": "timing_9t",
                     "param_patch": {"timing_opt.hold_margin": 0.05},
                     "expected_impact": "Fmax +5.45%",
@@ -366,6 +376,9 @@ def test_enrich_diagnosis_attaches_qor_v5_triage_summary(tmp_path):
     assert triage["closureGap"] == "Setup -0.024 ns (0 DRC, 0 LVS)"
     assert triage["qualityPotentialScore"] == 78.4
     assert triage["preRouteEarlyWarning"]["severity"] == "WATCH"
+    assert triage["preRouteEarlyWarning"]["advisoryOnly"] is True
+    assert triage["preRouteEarlyWarning"]["rerunFromStep"] == warning_step
+    assert triage["prescriptions"][0]["rerunFromStep"] == owner
     assert triage["criticalPathAnatomy"]["logicLevels"] == 12
     assert triage["powerAdvisory"]["advisoryBand"] == "TYPICAL"
     assert triage["prescriptions"][0]["paramPatch"] == {"timing_opt.hold_margin": 0.05}

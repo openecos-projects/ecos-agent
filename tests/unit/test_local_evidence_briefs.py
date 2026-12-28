@@ -244,6 +244,27 @@ def test_search_only_progress_cannot_look_like_a_win_in_a_small_receipt(limit):
         assert result["lastTimingTradeoff"] == state["lastTimingTradeoff"]
 
 
+def test_comparison_keeps_placeopt_and_historical_utilization_scopes():
+    from ecos_agent.adapters.ecc_backend.comparisons import comparison
+
+    scopes = ["pre_floorplan", "placement", "cts", "routing", "timing_optimization"]
+    metrics = [
+        dict(id=metric, scope=step, baseline=0.75, current=0.8, delta=0.05)
+        for metric in ("die_area", "effective_std_cell_utilization")
+        for step in [*scopes, "sta"]
+    ]
+    raw = dict(record="run_comparison", metrics=metrics, steps=[{"details": "x" * 20000}])
+    result = invoke(
+        "compare_workspaces", raw, comparison, workspaceId="base", otherWorkspaceId="cand_one"
+    )
+    assert result["metrics"] == [
+        row
+        for row in metrics
+        if row["scope"] == "pre_floorplan"
+        or (row["id"] == "effective_std_cell_utilization" and row["scope"] in scopes)
+    ]
+
+
 def test_comparison_preserves_incompatibility_and_missing_measurements():
     from ecos_agent.adapters.ecc_backend.comparisons import comparison
 

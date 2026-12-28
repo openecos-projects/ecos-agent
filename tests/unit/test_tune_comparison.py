@@ -184,6 +184,35 @@ def test_check_applied_revision_again_before_starting_queued_fork(experiment):
     assert candidate["status"] == "stopped" and "comparisonScope" not in candidate
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "placeopt.num_threads",
+        "placeopt.sta_threads",
+        "placeopt.rt_threads",
+        "placement:placeopt.num_threads",
+        "cts:placeopt.num_threads",
+        "routing:placeopt.num_threads",
+        "cts.num_threads",
+        "routing.num_threads",
+        "legalization.num_threads",
+        "legalization:legalization.num_threads",
+    ],
+)
+def test_comparison_reports_only_changed_thread_budgets(experiment, key):
+    project, state, _ = experiment
+    base, trial = snapshot(), snapshot(margin=0.05)
+    base["workspaceSpec"]["parameters"][key] = 8
+    trial["workspaceSpec"]["parameters"][key] = 8
+    store(project.workspace("base"), base)
+    store(project.workspace("cand_one"), trial)
+    assert mismatch(*experiment) is None
+    trial["workspaceSpec"]["parameters"][key] = 6
+    store(project.workspace("cand_one"), trial)
+    assert not verify_candidate(*experiment)
+    assert state["lastFailure"]["threadChanges"] == {key: {"expected": 8, "observed": 6}}
+
+
 def test_post_run_mismatch_does_not_expose_unreviewed_parameters(experiment):
     project, state, candidate = experiment
     target = snapshot(margin=0.05)

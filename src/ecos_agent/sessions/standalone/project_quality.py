@@ -5,11 +5,11 @@ import time
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.knobs import (
-    GRID,
     assignments,
     catalog_rows,
     current,
     normalized,
+    owning_step,
 )
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
@@ -46,7 +46,11 @@ def _report(
 
 
 def _preview_matches(
-    report: Arguments, rows: dict[str, Arguments], params: Arguments, first: str
+    report: Arguments,
+    rows: dict[str, Arguments],
+    params: Arguments,
+    owners: dict[str, str],
+    first: str,
 ) -> bool:
     parameters = report.get("parameters")
     data = parameters.get("preview") if isinstance(parameters, dict) else None
@@ -69,13 +73,26 @@ def _preview_matches(
             return False
         if (
             entry.get("changed") is not True
-            or entry.get("firstAffected") != GRID[key][0]
+            or entry.get("firstAffected") != owners[key]
             or normalized(entry.get("after")) != normalized(params[key])
             or normalized(entry.get("before")) != current(rows[key])
         ):
             return False
         seen.add(key)
     return True
+
+
+def _preview_failure(state: Arguments, params: Arguments, reason: str) -> bool:
+    code = "parameter_preview_failed"
+    failure = {
+        "code": code,
+        "phase": "before_fork",
+        "params": params,
+        "reason": reason,
+        "hint": "Check ecc report tuning --set on the baseline for this change and rerun range.",
+    }
+    state.update(status="failed", stopReason=code, lastFailure=failure)
+    return False
 
 
 def preview(
@@ -87,10 +104,19 @@ def preview(
     """Preview actual deltas against the original fork source, including prior changes."""
     rows = catalog_rows(state.get("_catalog"))
     params = candidate["params"]
+    if not rows:
+        return True
+    options = [f"--set={pair}" for pair in assignments(params)]
+    steps = state["_range"]
+    owners = {}
+    for key in params:
+        owner = owning_step(key, steps, rows.get(key))
+        if owner is None:
+            return _preview_failure(state, params, "invalid_owner")
+        owners[key] = owner
     if not all("support" in rows.get(k, {}) for k in params):
         return True
-    first = min((GRID[k][0] for k in params), key=state["_range"].index)
-    options = [f"--set={pair}" for pair in assignments(params)]
+    first = min(owners.values(), key=steps.index)
     try:
         report = _report(
             runner, project, state, state["workspaceId"], state["_baselineRevision"], options
@@ -102,19 +128,10 @@ def preview(
         report = {}
     if not verify_runtime(runner, state, "before_fork"):
         return False
-    if _preview_matches(report, rows, params, first):
+    if _preview_matches(report, rows, params, owners, first):
         candidate["parameterPreview"] = {"valid": True, "firstAffected": first}
         return True
-    code = "parameter_preview_failed"
-    failure = {
-        "code": code,
-        "phase": "before_fork",
-        "params": params,
-        "reason": "preview_mismatch" if report else "report_unavailable",
-        "hint": "Check ecc report tuning --set on the baseline for this change and rerun range.",
-    }
-    state.update(status="failed", stopReason=code, lastFailure=failure)
-    return False
+    return _preview_failure(state, params, "preview_mismatch" if report else "report_unavailable")
 
 
 def _comparison(report: Arguments, source: str) -> Arguments:

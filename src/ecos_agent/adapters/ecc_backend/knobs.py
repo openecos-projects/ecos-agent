@@ -1,5 +1,7 @@
 """Bound the local search to physical changes with a known owning step."""
 
+from collections.abc import Collection
+
 from ecos_agent.adapters.ecc_backend.quality import number
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
@@ -19,13 +21,14 @@ STRATEGY = "synthesis.strategy"
 MARGIN = "timing_opt.hold_margin"
 SKEW = "cts.skew_bound"
 FANOUT = "cts.max_fanout"
+_MARGIN_OWNERS = ("routing", "cts", "placement", "timing_optimization")
 
 # The utilization choice is calculated from measured feedback, never a fixed sweep.
 # A scoring profile and the unverified iRT enable_timing flag are not physical trials.
 GRID = {
     UTIL: ("pre_floorplan", ()),
     DENSITY: ("placement", (0.65, 0.6, 0.7, 0.55, 0.52, 0.75)),
-    MARGIN: ("timing_optimization", (0.05, 0.08, 0.1, 0.14, 0.16, 0.12)),
+    MARGIN: (_MARGIN_OWNERS[0], (0.05, 0.08, 0.1, 0.14, 0.16, 0.12)),
     SKEW: ("cts", (0.06, 0.05, 0.08, 0.04, 0.07, 0.1)),
     FANOUT: ("cts", (16, 12, 24, 32, 8, 20)),
     PADDING: ("placement", (1, 2, 0)),
@@ -33,6 +36,32 @@ GRID = {
     LANE: ("placement", ("timing_slew_cap", "timing_only")),
     STRATEGY: ("synthesis", ("DELAY 4", "AREA 2", "DELAY 6", "AREA 6")),
 }
+
+
+def allowed_owners(key: str) -> tuple[str, ...]:
+    if key == MARGIN:
+        return _MARGIN_OWNERS
+    return (GRID[key][0],)
+
+
+def owning_step(
+    key: str, steps: Collection[str] | None = None, row: Arguments | None = None
+) -> str | None:
+    """Resolve a reviewed owner within the selected flow, rejecting unknown metadata."""
+    owners = allowed_owners(key)
+    if row is not None and "firstAffected" in row:
+        first = row["firstAffected"]
+        if first not in owners:
+            return None
+        if steps is None or first in steps:
+            return first
+        if first != "timing_optimization":
+            return None
+    if steps is None:
+        return owners[0]
+    if key == MARGIN and "timing_optimization" in steps:
+        return "timing_optimization"
+    return next((step for step in owners if step in steps), None)
 
 
 def normalized(value: object) -> object:
@@ -56,8 +85,10 @@ def current(row: Arguments) -> object:
     return None
 
 
-def within_constraints(row: Arguments, value: object, *, key: str) -> bool:
-    if "firstAffected" in row and row["firstAffected"] != GRID[key][0]:
+def within_constraints(
+    row: Arguments, value: object, *, key: str, steps: Collection[str] | None = None
+) -> bool:
+    if owning_step(key, steps, row) is None:
         return False
     if "support" in row:
         support = row["support"]

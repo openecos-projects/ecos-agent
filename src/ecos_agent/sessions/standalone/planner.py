@@ -105,11 +105,11 @@ def _options(
     choices = []
     for index in range(max(map(len, values.values()), default=0)):
         for key, candidates in values.items():
-            if key not in rows or GRID[key][0] not in steps or index >= len(candidates):
+            if key not in rows or index >= len(candidates):
                 continue
             value = candidates[index]
             if normalized(value) != current(rows[key]) and within_constraints(
-                rows[key], value, key=key
+                rows[key], value, key=key, steps=steps
             ):
                 choices.append({key: value})
     return choices
