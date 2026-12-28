@@ -149,7 +149,9 @@ def test_quote_heavy_tool_result_fits_wire_budget(count):
     assert len(wire) <= max_bytes
     preview = json.loads(json.loads(wire)["result"]["content"][0]["text"])
     assert preview["truncated"] is True
-    assert preview["data"].startswith('[{"key":"a"')
+    assert preview["original_bytes"] > 0
+    assert preview["max_bytes"] == max_bytes
+    assert "data" not in preview  # P0-10 / ADR-D3: no broken sliced JSON string preview!
 
 
 def test_batch_omits_notifications(server):
@@ -173,8 +175,11 @@ def test_canonical_tools_and_simulation_schema():
         server, _request("initialize", {"protocolVersion": "2024-11-05"}), _request("tools/list")
     )
     listed_tools = {tool["name"] for tool in listed["result"]["tools"]}
-    assert len(listed_tools) == 28
+    assert len(listed_tools) == 31
     assert {
+        "ecc_area_estimate",
+        "ecc_timing_estimate",
+        "ecc_pdk_inspect",
         "ecc_fastcheck",
         "ecc_file_list",
         "ecc_file_read",

@@ -5,6 +5,7 @@ from subprocess import CompletedProcess
 from unittest.mock import Mock
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.read import LocalRead
@@ -80,7 +81,7 @@ def test_fe_qor_and_coverage_from_failed_simulation(frontend, tmp_path, action):
     detail = tmp_path / "run/review/report/frontend_detail.json"
     detail.parent.mkdir(parents=True)
     issue = {"source": "rtl/top.sv", "line": 17, "severity": "warning", "detail": "Check fanout"}
-    detail.with_name("rtl_review.json").write_text(json.dumps({"issues": [issue] * 25}))
+    write_json(detail.with_name("rtl_review.json"), {"issues": [issue] * 25})
     metrics = {
         "passed_case_count": 4,
         "failed_case_count": 1,
@@ -90,6 +91,8 @@ def test_fe_qor_and_coverage_from_failed_simulation(frontend, tmp_path, action):
     }
     report = {
         "kind": "frontend_qor",
+        "freshness": "stale",
+        "stale_steps": ["review"],
         "status": "failed",
         "detail_paths": {"review": str(detail)},
         "steps": {"review": "success", "sim": "failed"},
@@ -109,6 +112,8 @@ def test_fe_qor_and_coverage_from_failed_simulation(frontend, tmp_path, action):
     run.return_value = CompletedProcess([], 1, json.dumps({"records": [report]}), "")
 
     expected = {
+        "freshness": "stale",
+        "stale_steps": ["review"],
         "coverageScore": 75.0,
         "lineCoverage": 0.83,
         "branchCoverage": 0.66,
@@ -233,7 +238,7 @@ def test_clockless_project_diagnostics(tmp_path, frequency, budget, source):
         "name": "combinational",
         "workspaces": [{"workspace_id": "w", "workspace_path": "w"}],
     }
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     config = "[flow]\nno_clock = true\n"
     if frequency is not None:
         config += f"[design]\nfrequency_mhz = {frequency}\n"
@@ -267,7 +272,7 @@ def test_clockless_project_diagnostics(tmp_path, frequency, budget, source):
 @pytest.mark.parametrize("source", ["params", "status", "diagnose"])
 def test_clockless_budget_from_workspace_or_cli(tmp_path, source):
     manifest = {"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]}
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     (tmp_path / "ecc.toml").write_text("[flow]\nno_clock = false\n[design]\nfrequency_mhz = 100\n")
     settings = {"flow": {"no_clock": True}, "design": {"frequency_mhz": 250}}
     if source == "params":
@@ -306,11 +311,84 @@ def test_canonical_capability_contract(frontend):
         {"name": row["name"], "description": row["description"]} for row in published
     ]
     tools = [row for row in published if row["name"] != "ecc_fe_check"]
-    assert len(tools) == 28
+    assert len(tools) == 31
     # The published ECC/ECC Web tool descriptions form a compatibility contract.
     assert hashlib.sha256(json.dumps(tools, sort_keys=True).encode()).hexdigest() == (
-        "ba59467fbea0040a3d06cbf0893a90200616be39e700a4a2e2e56b615f98d39b"
+        "afc09cd171541607008daaf5fdc638a2f19619dff5e7e418cc674d182b4dc149"
     )
     assert len(capabilities["playbooks"]) == len(registry().prompts) == 9
     playbook = registry().resources["ecc://playbooks/rtl_sim_and_waveform"]
     assert "## Clockless (`flow.no_clock`) and Frontend Review Handoff" in playbook.text
+
+
+def test_capabilities_with_long_executable_paths(frontend, monkeypatch):
+    registry, _ = frontend
+    prefix = "/opt/" + "x" * 160
+    monkeypatch.setattr(
+        "ecos_agent.bootstrap.discover_optional_tools",
+        lambda: {
+            "ecc_fe": prefix + "/ecc-fe",
+            "chipgeom_probe_cli": prefix + "/chipgeom-probe-cli",
+        },
+    )
+    active = registry()
+    error, capabilities = _call(active, "ecc_capabilities", {})
+    assert not error
+    assert [row["name"] for row in capabilities["tools"]] == list(active.tools)
+    assert len(active.tools) == 33
+
+
+@pytest.mark.parametrize("step", ["review.timing", "review.cdc", "review.rdc"])
+def test_check_review_target(frontend, tmp_path, step):
+    registry, run = frontend
+    result = {"records": [{"kind": "check_summary", "status": "failed"}]}
+    run.return_value = CompletedProcess([], 1, json.dumps(result), "")
+    assert _call(registry(), "ecc_fe_check", {"action": "check", "step": step}) == (False, result)
+    assert run.call_args.args[0] == [
+        "/bin/ecc-fe",
+        "check",
+        "--project",
+        str(tmp_path),
+        "--step",
+        step,
+        "--json",
+    ]
+
+
+def test_review_status_explains_saved_failure_and_preserves_metadata(frontend, tmp_path):
+    registry, run = frontend
+    status = {
+        "records": [
+            {"kind": "workspace", "preserved_downstream": ["sim"], "stale_steps": ["review"]}
+        ]
+    }
+    failure = {"kind": "failure", "step": "review.cdc", "state": "failed", "reason": "crossing"}
+    run.side_effect = [
+        CompletedProcess([], 0, json.dumps({"records": rows}), "")
+        for rows in (status["records"], [failure])
+    ]
+    args = {"action": "status", "step": "review.cdc"}
+    error, result = _call(registry(), "ecc_fe_check", args)
+    assert not error and result["failure"]["reason"] == "crossing"
+    assert result["preserved_downstream"] == ["sim"] and result["stale_steps"] == ["review"]
+    assert run.call_args.args[0] == [
+        "/bin/ecc-fe",
+        "report",
+        "failure",
+        "--project",
+        str(tmp_path),
+        "--step",
+        "review.cdc",
+        "--json",
+    ]
+
+
+def test_saved_failure_optional_on_legacy_frontend(frontend):
+    registry, run = frontend
+    row = {"step": "review", "state": "failed", "previous_success_at": "yesterday"}
+    run.side_effect = [
+        CompletedProcess([], 0, json.dumps({"records": [row]}), ""),
+        CompletedProcess([], 2, "", "No such command failure"),
+    ]
+    args = {"action": "status", "step": "review"}
+    assert _call(registry(), "ecc_fe_check", args) == (False, {"records": [row]})

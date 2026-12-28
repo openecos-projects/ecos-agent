@@ -11,6 +11,7 @@ from ecos_agent.cli.mcp import _parser
 from ecos_agent.contracts.catalog import TOOLS
 from ecos_agent.contracts.exporter import check
 from ecos_agent.contracts.loader import CONTRACT, RAW
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.protocol.jsonrpc import RpcError
 from ecos_agent.security.output_budget import OutputBudgeter
 from ecos_agent.sessions.provider import ownership
@@ -25,7 +26,8 @@ def test_publication():
     assert RAW == Path("contracts/mcp_contract.v1.json").read_bytes()
     assert subprocess.check_output(["ecos-agent", "contract", "export"]) == RAW
     assert check() == hashlib.sha256(RAW).hexdigest()
-    assert len(CONTRACT["canonicalTools"]) == 28
+    assert CONTRACT["contractVersion"] == "1.3.0"
+    assert len(CONTRACT["canonicalTools"]) == CONTRACT["canonicalCount"] == 31
     assert len(CONTRACT["optionalTools"]) == 2
     for tool in CONTRACT["canonicalTools"] + CONTRACT["optionalTools"]:
         spec = TOOLS[tool["name"]]
@@ -39,7 +41,7 @@ def test_publication():
 def test_distribution_drift(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("contracts").mkdir()
-    Path("contracts/mcp_contract.v1.json").write_bytes(RAW + b" ")
+    write_bytes_atomic(Path("contracts/mcp_contract.v1.json"), RAW + b" ")
     with pytest.raises(ValueError, match="differs"):
         check()
 
@@ -68,7 +70,11 @@ def test_golden_examples():
 def test_versioned_schemas():
     data = subprocess.check_output(["ecos-agent", "probe", "--json"])
     assert len(data) < 16384
-    jsonschema.validate(json.loads(data), load("probe.v1.schema"))
+    probe = json.loads(data)
+    jsonschema.validate(probe, load("probe.v1.schema"))
+    assert probe["contractDigest"] == hashlib.sha256(RAW).hexdigest()
+    assert probe["contractVersion"] == CONTRACT["contractVersion"]
+    assert probe["tools"][:31] == CONTRACT["profiles"]["core"]
     jsonschema.validate(
         dict(**ownership(), sessionId="s", workspaceId="w", status="running"),
         load("session.v1.schema"),

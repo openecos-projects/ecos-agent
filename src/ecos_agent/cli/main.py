@@ -4,8 +4,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from ecos_agent import __version__, run_mcp
+from ecos_agent.cli.mcp import run_mcp
 from ecos_agent.contracts.exporter import check, export
+from ecos_agent.contracts.metadata import __version__
 from ecos_agent.sessions.standalone.worker import run_worker
 
 from .probe import probe

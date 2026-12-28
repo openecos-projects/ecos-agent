@@ -19,7 +19,7 @@ from ecos_agent.runtime.discovery import discover, resolve_ecc_bin
 from ecos_agent.runtime.filesystem import read_bytes
 from ecos_agent.runtime.launch import agent_command
 from ecos_agent.runtime.process import run_bounded
-from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.path_guard import PathGuard, write_atomic
 from ecos_agent.security.redaction import redact
 from ecos_agent.sessions.provider import ownership
 from ecos_agent.sessions.standalone.store import Store
@@ -139,7 +139,7 @@ def test_session_owner_pinned(tmp_path):
         store.save(data)
         assert store.load(session) == data
         data["provider"] = "studio"
-        store.path(session).write_text(json.dumps(data))
+        write_atomic(store.guard, store.path(session), json.dumps(data))
         with pytest.raises(ToolError, match="provider"):
             store.load(session)
 
@@ -174,3 +174,172 @@ def test_frame_limits(data):
     serve(io.BytesIO(data), output, dispatch)
     assert b'"error"' in output.getvalue()
     dispatch.assert_not_called()
+
+
+def test_f15_output_budget_sanitizes_numeric_facts_on_fast_and_compact_paths():
+    from ecos_agent.security.output_budget import OutputBudgeter
+
+    budgeter = OutputBudgeter(16384)
+    sample_facts = {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+        "unsafe_pos": 9007199254740992,
+        "unsafe_neg": -9007199254740992,
+        "frac": 1.5,
+        "flag": True,
+    }
+    fast_out = json.loads(
+        budgeter.encode(
+            {
+                "repair_card": {"action_id": "act_fast", "numeric_facts_bp": sample_facts},
+                "action": {
+                    "action_id": "act_fast_2",
+                    "numeric_facts_bp": {"unsafe": 9007199254740992, "ok": 42},
+                },
+            }
+        )
+    )
+    assert fast_out["repair_card"]["numeric_facts_bp"] == {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+    }
+    assert fast_out["action"]["numeric_facts_bp"] == {"ok": 42}
+
+    compact_out = json.loads(
+        budgeter.encode(
+            {
+                "repair_card": {"action_id": "act_compact", "numeric_facts_bp": sample_facts},
+                "bulk": "x" * 6000,
+            }
+        )
+    )
+    assert compact_out["repair_card"]["numeric_facts_bp"] == {
+        "safe_pos": 9007199254740991,
+        "safe_neg": -9007199254740991,
+    }
+
+    # R10-12: Non-JSON floats (1e400 / inf) and huge ints (10**5000) never raise during raw check
+    non_json_out = json.loads(
+        budgeter.encode(
+            {"repair_card": {"numeric_facts_bp": {"x": float("inf"), "huge": 10**5000, "valid": 3}}}
+        )
+    )
+    assert non_json_out["repair_card"]["numeric_facts_bp"] == {"valid": 3}
+
+    # R10-12: Valid-JSON oversized card reports exact raw original_bytes & retains valid facts
+    oversized_valid = {
+        "repair_card": {
+            "action_id": "act_big",
+            "numeric_facts_bp": {f"fact_{i:02d}_{'k' * 24}": i + 1 for i in range(16)},
+        }
+    }
+    raw_len = len(
+        json.dumps(oversized_valid, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    assert raw_len > 512
+    enc_big = json.loads(budgeter.encode(oversized_valid))
+    assert enc_big["truncated"] is True
+    assert enc_big["original_bytes"] == raw_len
+    assert len(enc_big["repair_card"]["numeric_facts_bp"]) > 0
+
+    mixed_invalid = {
+        "repair_card": {
+            "action_id": "act_mixed",
+            "numeric_facts_bp": {
+                **{f"bad_{i:02d}": "x" * 40 for i in range(18)},
+                "valid_keep": 7,
+            },
+        }
+    }
+    enc_mixed = json.loads(budgeter.encode(mixed_invalid))
+    assert enc_mixed["truncated"] is True
+    assert enc_mixed["original_bytes"] == len(
+        json.dumps(mixed_invalid, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    assert enc_mixed["repair_card"]["numeric_facts_bp"] == {"valid_keep": 7}
+
+    # R11-09: 8 x 64-byte keys + small valid key 'z':2 retains 7 large + 'z' (8 facts, <= 512 B)
+    eight_plus_small = {
+        "repair_card": {
+            "numeric_facts_bp": {
+                **{f"k{i}_{'a' * 61}": 1 for i in range(8)},
+                "z": 2,
+            }
+        }
+    }
+    enc_8p = json.loads(budgeter.encode(eight_plus_small))
+    assert enc_8p["truncated"] is True
+    assert len(enc_8p["repair_card"]["numeric_facts_bp"]) == 8
+    assert enc_8p["repair_card"]["numeric_facts_bp"]["z"] == 2
+    assert len(json.dumps(enc_8p["repair_card"], separators=(",", ":")).encode("utf-8")) <= 512
+
+    # R11-09: Malformed non-JSON remediation fields (10**5000, inf) never throw
+    assert json.loads(budgeter.encode({"action": {"tier": 10**5000}})) == {"action": {}}
+    assert json.loads(budgeter.encode({"action": {"tier": float("inf")}})) == {"action": {}}
+
+    # R12-06: Lone UTF-16 surrogates, "__proto__" key, and nested non-finite parity with Web
+    assert json.loads(budgeter.encode({"action": {"numeric_facts_bp": {"\ud800": 1, "z": 2}}})) == {
+        "action": {"numeric_facts_bp": {"z": 2}}
+    }
+    surrogate_compact = json.loads(
+        budgeter.encode({"action": {"label": "\ud800"}, "padding": "x" * 6000})
+    )
+    assert surrogate_compact["truncated"] is True
+    assert surrogate_compact["action"] == {}
+    assert (
+        budgeter.encode({"action": {"numeric_facts_bp": {"__proto__": 1, "z": 2}}})
+        == '{"action":{"numeric_facts_bp":{"__proto__":1,"z":2}}}'
+    )
+    assert json.loads(budgeter.encode({"action": {"tier": {"n": float("inf")}}})) == {"action": {}}
+    nested_inf_compact = json.loads(
+        budgeter.encode({"action": {"tier": {"n": float("inf")}}, "padding": "x" * 6000})
+    )
+    assert nested_inf_compact["truncated"] is True
+    assert nested_inf_compact["action"] == {}
+
+    # R13-10: Malformed surrogate dictionary keys MUST be dropped BEFORE normalization (never
+    # renamed to collide with or overwrite validated remediation cards regardless of key order).
+    assert json.loads(
+        budgeter.encode(
+            {
+                "action": {"target_bp": 7},
+                "a\ud800ction": {"target_bp": 9007199254740992},
+            }
+        )
+    ) == {"action": {"target_bp": 7}}
+    assert json.loads(
+        budgeter.encode(
+            {
+                "a\ud800ction": {"target_bp": 9007199254740992},
+                "action": {"target_bp": 7},
+            }
+        )
+    ) == {"action": {"target_bp": 7}}
+    assert json.loads(budgeter.encode({"a\ud800ction": {"target_bp": 9007199254740992}})) == {}
+    cyc: dict[str, object] = {}
+    cyc["self"] = cyc
+    assert json.loads(budgeter.encode({"action": {"target_bp": 7, "loop": cyc}})) == {
+        "action": {"target_bp": 7}
+    }
+    # R14-F10: Cyclic root payload with malformed surrogate key never raises Circular reference
+    root_cyc: dict[str, object] = {
+        "action": {"target_bp": 7},
+        "a\ud800ction": {"target_bp": 999},
+    }
+    root_cyc["self"] = root_cyc
+    assert json.loads(budgeter.encode(root_cyc)) == {"action": {"target_bp": 7}}
+    # R15-07: Tuple-mediated cyclic payloads (outer and inside remediation cards) never raise
+    tuple_root_cyc: dict[str, object] = {"action": {"target_bp": 7}}
+    tuple_root_cyc["nested"] = (tuple_root_cyc,)
+    assert json.loads(budgeter.encode(tuple_root_cyc)) == {
+        "action": {"target_bp": 7},
+        "nested": [],
+    }
+    card_tuple_cyc: dict[str, object] = {"action": {"target_bp": 7, "loop": (cyc,)}}
+    assert json.loads(budgeter.encode(card_tuple_cyc)) == {"action": {"target_bp": 7}}
+    # Shared non-cyclic tuples remain preserved
+    shared_tup = (1, 2)
+    assert json.loads(budgeter.encode({"a": shared_tup, "b": shared_tup})) == {
+        "a": [1, 2],
+        "b": [1, 2],
+    }

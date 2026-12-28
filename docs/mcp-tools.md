@@ -1,4 +1,4 @@
-# MCP tools in Contract 1.0.0
+# MCP tools in Contract 1.3.0
 
 Use tools/list for full property schemas. The tables summarize the
 [public contract](../contracts/mcp_contract.v1.json). A dash means there is
@@ -39,6 +39,13 @@ candidateId, compare against the source, and ask for approval before adoption.
 
 ## Candidates and bounded sessions
 
+For automatic local trials, follow the [standalone tuning guide](local-tuning.md)
+or [中文调参指南](local-tuning.cn.md). With `ecc_tune_session`, pass
+`workspaceId` to `start` and `sessionId` to `status` or `cancel`. After a
+disconnect, use `list` with the optional `workspaceId` filter before starting
+another session. A completed session can have exhausted its budget. Check
+`stopReason`, `baselineGoalSatisfied` and `bestGoalSatisfied` before adoption.
+
 | Tool | Required fields | Default minimum | Purpose |
 | --- | --- | --- | --- |
 | `ecc_candidate_create` | workspaceId | candidate | Fork workspaceId with overrides. Use the returned candidate ID to run and compare. |
@@ -60,12 +67,77 @@ candidateId, compare against the source, and ask for approval before adoption.
 | `ecc_waveform_inspect` | — | read-only | Inspect VCD by simId. Bound signals and transitions when tracing X/Z values. |
 | `ecc_geometry_probe` | — | read-only | Probe saved layout geometry. Begin with a summary for the target workspace. |
 
+## Local synthesis and PDK geometry
+
+| Tool | Required fields | Default minimum | Purpose |
+| --- | --- | --- | --- |
+| `ecc_area_estimate` | — | candidate | Measure mapped standard cells with ECC's `fast-estimate-v1` profile. |
+| `ecc_timing_estimate` | — | candidate | Check post-synthesis timing and mapped area in one local ECC run. |
+| `ecc_pdk_inspect` | — | read-only | Read NAND2 reference area, site, tap, endcap, halo and routing geometry, plus PDK and library digests. |
+
+All three core tools require local mode. Pass `{}` to inspect the active PDK or
+`{"pdk":"ics55"}` to select it explicitly. Each estimate uses the active
+project unless `projectId` selects a project under the allowed root. For example,
+pass `{"topModule":"counter","clockPort":"clk","frequencyMhz":100}` or
+`{"topModule":"alu","noClock":true}`. ECC writes into a private temporary
+directory that the agent removes after the call. The timeout is 90 seconds
+for synthesis and 30 seconds for PDK inspection. If the tool reports
+`tool.not_available`, upgrade ECC or set `--ecc-bin`.
+
+Area and timing synthesis failures return an MCP error with a canonical code,
+a bounded operational error envelope and a routing decision. The measurement
+status distinguishes failed synthesis, an STA failure and an unspecified
+resource limit. A resource limit alone does not confirm an out-of-memory kill.
+A tool crash requires manual escalation with zero automatic retries.
+
+Use `status` to interpret the `ecc_area_estimate` Stage A measurement. ABC delay is a mapping
+proxy. Timing always reports `staAvailable=false` and `verifiedFmaxMhz=null`.
+For `unmapped_memory`, check `inferredMemories` for large `$mem` arrays. For
+`unresolved_blackbox`, inspect `unresolvedInstances` and the
+`UNRESOLVED_MACRO_GEOMETRY` code. Never infer total die area or template fit
+from incomplete mapping. A `truncated` result may contain only the first
+inventory entries. When present, `inventoryCounts` gives the original list sizes.
+
+### Fast timing before place and route
+
+Call `ecc_timing_estimate` with `{}` for `fast-timing-v1` and five paths. For
+example, pass `{"top":"counter","clock":"clk","frequency_mhz":100,"top_paths":3}`.
+Use `profile="timing-opt-v1"` to try the stronger delay optimization. Set
+`top_paths` from 1 to 10. For a clockless design omit `clock` and pass
+`no_clock=true`. The aliases `topModule`, `clockPort`, `frequencyMhz`, `topPaths`
+and `noClock` also work. Use one spelling per argument.
+
+Pass `sdc` as a project-relative path to a trusted constraints file. The agent
+copies the file into the private temporary directory. ECC prioritizes user
+constraints, then explicit clock settings, then inference. Check `sdcSource`
+and `sdcSummary` before comparing results. If ECC reports
+`tool.not_available`, upgrade ECC or select it with `--ecc-bin`.
+
+Inspect `postSynthSta.pathGroups`, `criticalPaths` and `areaSummary` together.
+The `post_synthesis` corner uses `zero_wireload`. Only the full flow can verify
+signoff timing. `verifiedSignoffFmaxMhz` stays null. When timing is incomplete,
+`postSynthSta` is null and `criticalPaths` is empty. For `unmapped_memory` or
+`unresolved_blackbox`, check the sampled inventories in `areaSummary` when
+available. A `truncated` response omits some details to fit the frame. The
+agent returns no raw timing reports.
+
+Local `ecc_diagnose` reads STA attribution from the current successful
+step. Its `staCoverage` summary keeps endpoint totals separate from sampled
+paths. A null total means the count is unknown. The summary includes up to
+eight coverage rows with separate path-detail and endpoint truncation flags.
+
 ## Optional local profiles
 
 | Tool | Required fields | Default minimum | Purpose |
 | --- | --- | --- | --- |
 | `ecc_fe_check` | — | read-only | Check, inspect, or run the local ECC-FE frontend flow. |
 | `ecc_geom_probe` | path | read-only | Inspect a saved geometry manifest. |
+
+Use `ecc_fe_check` with `{"action":"check","step":"review.timing"}` to
+preflight a Review target. Use `run` with `only` for isolated execution.
+A step-specific `status` request includes a saved `failure` summary when
+ECC-FE can explain a failed step or isolated Review target. Check freshness,
+stale steps and previous success timestamps before reusing downstream results.
 
 ## Action overrides
 

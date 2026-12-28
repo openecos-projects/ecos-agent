@@ -2,10 +2,15 @@
 
 import subprocess
 
-from ecos_agent import CONTRACT_VERSION, MCP_PROTOCOL_VERSIONS, SERVER_NAME, __version__
 from ecos_agent.adapters.ecc_frontend.capabilities import operations
 from ecos_agent.contracts.catalog import profile
 from ecos_agent.contracts.loader import DIGEST
+from ecos_agent.contracts.metadata import (
+    CONTRACT_VERSION,
+    MCP_PROTOCOL_VERSIONS,
+    SERVER_NAME,
+    __version__,
+)
 from ecos_agent.core.capabilities import profiles
 from ecos_agent.runtime.discovery import discover_optional_tools, resolve_ecc_bin
 from ecos_agent.runtime.process import run_bounded

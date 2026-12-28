@@ -226,7 +226,7 @@ def test_read_only_registry_reports_timeout(tmp_path, monkeypatch):
 
 
 def test_external_edit_while_patch_is_staged(tmp_path, monkeypatch):
-    from ecos_agent.runtime import filesystem
+    from ecos_agent.security import filesystem
 
     path = tmp_path / "top.v"
     path.write_text("original")

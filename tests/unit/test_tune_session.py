@@ -5,6 +5,7 @@ import time
 from unittest.mock import Mock, call
 
 import pytest
+from ecc_fixture import tune_cli_source, write_json
 
 from ecos_agent.adapters.cloud.rest.tools import CloudTools
 from ecos_agent.bootstrap import _discover
@@ -15,55 +16,9 @@ from ecos_agent.protocol.jsonrpc import RpcError
 from ecos_agent.protocol.registry import Registry
 from ecos_agent.security.output_budget import OutputBudgeter, json_text
 from ecos_agent.sessions.standalone.managed import select
-from ecos_agent.sessions.standalone.planner import plan_space
 
 NAME = "ecc_tune_session"
 SPEC = next(spec for spec in CANONICAL_TOOLS if spec.name == NAME)
-
-
-def test_plan_space_filters_real_catalog_records():
-    catalog = [
-        {
-            "param": "place.target_density",
-            "step_scoped": True,
-            "applies_to": "placement",
-            "type": "float",
-            "range": [0.55, 0.6],
-        },
-        {"param": "cts.skew_bound", "type": "str", "value": "0.08", "range": None},
-    ]
-    steps = dict.fromkeys(["synthesis", "placement", "cts", "sta"])
-    assert plan_space(catalog, steps, {}, {}) == [
-        {"placement:place.target_density": 0.55},
-        {"cts.skew_bound": 0.06},
-        {"placement:place.target_density": 0.6},
-        {"cts.skew_bound": 0.07},
-        {"cts.skew_bound": 0.09},
-        {"cts.skew_bound": 0.1},
-        {"cts.skew_bound": 0.05},
-    ]
-
-
-@pytest.mark.parametrize(
-    "scope",
-    [
-        {"applies": "floorplan, placement"},
-        {"steps": ["floorplan", "placement"]},
-        {"steps": ("floorplan", "placement")},
-    ],
-)
-def test_plan_space_accepts_scope_metadata_variants(scope):
-    row = {
-        "param": "place.target_density",
-        "step_scoped": True,
-        "range": [],
-        "current_value": "0.550",
-        **scope,
-    }
-    steps = dict.fromkeys(["synthesis", "placement", "sta"])
-    assert plan_space([row], steps, {}, {}) == [
-        {"placement:place.target_density": value} for value in (0.6, 0.65, 0.5, 0.7, 0.45)
-    ]
 
 
 @pytest.mark.parametrize(
@@ -132,95 +87,22 @@ def test_cloud_routes_and_policy():
 
 # Exercise the real asynchronous process boundary with a small ECC CLI double.
 # Each invocation uses the same manifest and engineering-snapshot shapes as ECC.
-_CLI = """
-import json
-import sys
-from pathlib import Path
-args = sys.argv[1:]
-root = Path(args[args.index("--project") + 1])
-manifest = root / "project.json"
-data = json.loads(manifest.read_text())
-def save_manifest():
-    manifest.write_text(json.dumps(data))
-def snapshot(ws, value, state):
-    p = root / ws / "home/engineering-snapshot.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"workspaceId": ws, "workspaceRevision": 3,
-        "flow": {"steps": [{"name": "sta", "state": state}]},
-        "metrics": [{"id": "sta_setup_wns", "value": value, "unit": "ns"}]}))
-    tmp.replace(p)
-result = []
-if args[:2] == ["workspace", "fork"]:
-    source, name = args[-2:]
-    assert source == "base" and name.startswith("cand_l2_") and "--from=pre_floorplan" in args
-    snapshot(name, -9, "Unstart")
-    data["workspaces"].append(
-        {"workspace_id": name, "workspace_path": name, "source_workspace_id": source})
-    save_manifest()
-    result = [{"workspace_revision": 1}]
-elif args[:2] == ["workspace", "delete"]:
-    name = args[-1]
-    assert name.startswith("cand_l2_") and "--expected-revision=3" in args
-    data["workspaces"] = [r for r in data["workspaces"] if r["workspace_id"] != name]
-    save_manifest()
-elif args[0] == "status":
-    steps = ("synthesis", "pre_floorplan", "placement", "sta")
-    result = [{"step": s, "status": "success"} for s in steps]
-elif args[0] == "diagnose":
-    result = {}
-elif args[:2] == ["param", "list"]:
-    keys = ("floorplan.core_util", "design.frequency_mhz", "flow.no_clock",
-            "geometry.snapshot", "macro.x", "placement:place.target_density")
-    result = [{"param": k} for k in keys]
-elif args[:2] == ["param", "apply"]:
-    name = args[args.index("--workspace")+1]
-    assert name.startswith("cand_l2_") and "--set=flow.skip_display_plots=true" in args
-    assert all(a.split("=")[1] in {"flow.skip_display_plots", "floorplan.core_util",
-               "placement:place.target_density"} for a in args if a.startswith("--set="))
-    result = [{"workspace_revision": 2}]
-elif args[0] == "run":
-    name = args[args.index("--workspace")+1]
-    assert name.startswith("cand_l2_") and "--from=pre_floorplan" in args and "--to=sta" in args
-    if (root / "pause_after_floorplan").is_file():
-        import signal, time
-        def stop(*_):
-            (root / "stopped").touch()
-            sys.exit(1)
-        signal.signal(signal.SIGTERM, stop)
-        path = root / name / "home/engineering-snapshot.json"
-        d = json.loads(path.read_text())
-        d["flow"]["steps"].append({"name": "post_floorplan", "state": "Success"})
-        d["metrics"].append({"id": "die_area", "value": 200, "unit": "um^2"})
-        staged = path.with_suffix(".tmp")
-        staged.write_text(json.dumps(d))
-        staged.replace(path)
-        (root / "active").touch()
-        time.sleep(30)
-    snapshot(name, 1 if "_r2_" in name else -1, "Success")
-else:
-    assert args[0] == "log"
-print(json.dumps(result))
-"""
-
-
 @pytest.fixture
 def local(tmp_path, monkeypatch):
     monkeypatch.delenv("ECC_TUNE_PLANNER_BIN", raising=False)
     binary = tmp_path / "ecc-test"
-    binary.write_text(f"#!{sys.executable}\n" + _CLI)
+    binary.write_text(f"#!{sys.executable}\n" + tune_cli_source(tmp_path))
     binary.chmod(0o700)
     manifest = {
         "specTargets": {"minSetupWnsNs": 1, "notes": "private"},
         "workspaces": [{"workspace_id": "base", "workspace_path": "base"}],
     }
-    (tmp_path / "project.json").write_text(json.dumps(manifest))
+    write_json(tmp_path / "project.json", manifest)
     base = tmp_path / "base/home/engineering-snapshot.json"
     base.parent.mkdir(parents=True)
-    base.write_text(
-        json.dumps(
-            {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]}
-        )
+    write_json(
+        base,
+        {"workspaceId": "base", "metrics": [{"id": "sta_setup_wns", "value": -2, "unit": "ns"}]},
     )
 
     def invoke(args, policy="candidate", *, error=False):
@@ -279,8 +161,9 @@ def test_approval_lifecycle(local, tmp_path):
     snapshot = tmp_path / winner["workspaceId"] / "home/engineering-snapshot.json"
     data = json.loads(snapshot.read_text())
     data["flow"]["steps"][0]["state"] = "Success"
+    data["workspaceRevision"] += 1
     data["metrics"][0]["value"] = 0.5
-    snapshot.write_text(json.dumps(data))
+    write_json(snapshot, data)
     status = invoke({"action": "status", "sessionId": session_id}, "read-only")
     assert status["bestMetrics"] == {"setupWnsNs": 0.5}
     assert status["bestCandidateWorkspaceId"] == winner["workspaceId"]
@@ -353,38 +236,32 @@ def test_managed_planner_selects_only_from_shortlist(monkeypatch, tmp_path):
     assert select(state, [{"a": 1}, {"b": 2}], 1) == [{"b": 2}]
 
 
-def test_signoff_evidence_uses_worst_corner_and_report_units(tmp_path):
-    from ecos_agent.runtime.project import LocalProject
-    from ecos_agent.sessions.standalone.evidence import evidence, goal_check
-
-    (tmp_path / "project.json").write_text(
-        json.dumps({"workspaces": [{"workspace_id": "w", "workspace_path": "w"}]})
-    )
-    report_dir = tmp_path / "w/20_emir_ecc/report"
-    report_dir.mkdir(parents=True)
-    (report_dir / "ir.rpt").write_text("#voltage #ideal_volt\n0.875 1.0 VDD ( 0, 1 ) M1\n")
-    home = tmp_path / "w/home"
-    home.mkdir()
-    (home / "engineering-snapshot.json").write_text(
-        json.dumps(
-            {
-                "metrics": [
-                    {"id": "sta_setup_wns", "value": 1, "unit": "ns"},
-                    {"id": "sta_setup_wns", "value": -0.5, "unit": "ns"},
-                ],
-                "qorSnapshotExtension": {"power": {"totalUw": 1250}},
-                "flow": {
-                    "steps": [{"name": "emir", "state": "Success", "directory": "20_emir_ecc"}]
-                },
-            }
-        )
-    )
-    metrics, _, _ = evidence(LocalProject(tmp_path, None), "w")
-    assert metrics == {"setupWnsNs": -0.5, "powerMw": 1.25, "irDropMv": 125}
-    assert goal_check(metrics, {"maxDieAreaUm2": 42, "minSetupWnsNs": 0}) == {
-        "satisfied": False,
-        "checks": {"maxDieAreaUm2": None, "minSetupWnsNs": False},
+@pytest.mark.parametrize("mode", ["deterministic", "step_approval"])
+def test_fork_with_different_cpu_defaults_stops_before_execution(local, tmp_path, mode):
+    invoke, base = local
+    (tmp_path / "thread_drift").touch()
+    snapshot = json.loads(base.read_text())
+    snapshot["workspaceSpec"] = {
+        "parameters": {
+            "legalization:legalization.num_threads": 8,
+            "placement:place.target_density": 0.60,
+        }
     }
+    write_json(base, snapshot)
+    saved = base.read_bytes()
+    result = invoke(
+        {"action": "start", "workspaceId": "base", "plannerMode": mode, "candidatesPerRound": 2}
+    )
+    assert result["status"] == "failed" and result["stopReason"] == "parameter_mismatch"
+    assert result["lastFailure"]["phase"] == "before_run"
+    assert result["lastFailure"]["threadChanges"] == {
+        "legalization:legalization.num_threads": {"expected": 8, "observed": 6}
+    }
+    assert result["candidatesEvaluated"] == 0 and not result["bestCandidateWorkspaceId"]
+    (candidate,) = result["rounds"][0]["candidates"]
+    assert candidate["status"] == "stopped"
+    assert [p.name for p in tmp_path.glob("cand_l2_*")] == [candidate["workspaceId"]]
+    assert not (tmp_path / "started_eda").exists() and base.read_bytes() == saved
 
 
 @pytest.mark.parametrize("reason", ["pruned", "user_cancelled", "wall_limit"])
@@ -429,3 +306,80 @@ def test_active_run_stops_at_session_boundary(local, tmp_path, reason):
         candidate = state["rounds"][0]["candidates"][0]
         assert (candidate["status"], candidate["metrics"]["dieAreaUm2"]) == ("pruned", 200)
         assert state["candidatesEvaluated"] == 1
+
+
+def test_satisfied_baseline_skips_fork_and_stays_distinct_from_best(local, tmp_path):
+    invoke, base = local
+    d = json.loads(base.read_text())
+    d["metrics"][0]["value"] = 1.1
+    write_json(base, d)
+    result = invoke({"action": "start", "workspaceId": "base"})
+    assert result["baselineGoalSatisfied"] and result["stopReason"] == "baseline_satisfied"
+    assert not result["bestGoalSatisfied"] and result["bestCandidateWorkspaceId"] is None
+    assert not result["rounds"] and not list(tmp_path.glob("cand_l2_*"))
+    assert invoke({"action": "status", "sessionId": result["sessionId"]}, "read-only") == result
+
+
+def test_synthesis_change_cannot_be_skipped(local, tmp_path):
+    invoke, _ = local
+    (tmp_path / "synthesis").touch()
+    result = invoke(
+        {
+            "action": "start",
+            "workspaceId": "base",
+            "plannerMode": "step_approval",
+            "candidatesPerRound": 1,
+        }
+    )
+    assert result["fromStep"] == "synthesis"
+    assert result["rounds"][0]["candidates"][0]["params"] == {"synthesis.strategy": "DELAY 6"}
+    invoke({"action": "cancel", "sessionId": result["sessionId"]})
+
+
+def test_failure_receipt_survives_oversized_stderr_and_ends_session(local, tmp_path):
+    invoke, base = local
+    (tmp_path / "fail_fork_input").touch()
+    before = base.read_bytes()
+    result = invoke(
+        {
+            "action": "start",
+            "workspaceId": "base",
+            "from": "pre_floorplan",
+            "maxRounds": 3,
+            "candidatesPerRound": 1,
+        }
+    )
+    deadline = time.monotonic() + 30
+    while result["status"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.25)
+        result = invoke({"action": "status", "sessionId": result["sessionId"]}, "read-only")
+    assert result["status"] == "failed" and result["stopReason"] == "workspace_reuse_failed"
+    assert result["candidatesEvaluated"] == result["roundsCount"] == 1
+    assert result["lastFailure"]["failedStep"] == "placement"
+    assert result["lastFailure"]["reason"] == "Invalid committed design path"
+    assert not result["bestGoalSatisfied"] and not result["bestCandidateWorkspaceId"]
+    raw = (tmp_path / ".ecc_agent_tuning" / (result["sessionId"] + ".json")).read_text()
+    assert "never-show-this" not in raw and "/home/private" not in raw
+    assert before == base.read_bytes()
+    assert (tmp_path / result["lastFailure"]["workspaceId"]).is_dir()
+
+
+def test_no_unverified_routing_fallback_or_range_expansion(local, tmp_path):
+    invoke, _ = local
+    result = invoke({"action": "start", "workspaceId": "base", "from": "sta", "to": "sta"})
+    assert result["stopReason"] == "no_supported_changes"
+    assert result["candidatesEvaluated"] == 0 and not list(tmp_path.glob("cand_l2_*"))
+
+
+def test_failed_fork_keeps_session_for_safe_recovery(local, tmp_path):
+    invoke, base = local
+    before = base.read_bytes()
+    (tmp_path / "deny_creation").touch()
+    result = invoke({"action": "start", "workspaceId": "base"}, error=True)
+    assert result["stopReason"] == "start_failed"
+    assert result["lastFailure"]["reason"] == "ECC command exited with status 7"
+    saved = invoke({"action": "status", "sessionId": result["sessionId"]}, "read-only")
+    assert saved["lastFailure"] == result["lastFailure"]
+    assert saved["rounds"][0]["candidates"][0]["status"] == "stopped"
+    assert "do-not-repeat" not in str(saved)
+    assert base.read_bytes() == before and not list(tmp_path.glob("cand_l2_*"))

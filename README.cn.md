@@ -1,6 +1,6 @@
 # ecos-agent
 
-[English](README.md) · [工具清单](docs/mcp-tools.md) · [安全边界](SECURITY.md) · [迁移指南](docs/migration-from-ecc.md)
+[English](README.md) · [本地自动调参](docs/local-tuning.cn.md) · [工具清单](docs/mcp-tools.md) · [安全边界](SECURITY.md) · [迁移指南](docs/migration-from-ecc.md)
 
 `ecos-agent` 为 OpenECOS 工程和 ECC 云服务提供无界面的 MCP 入口。可以在
 IDE 中读取 RTL、检查时序报告、派生候选工作区并比较结果，再由用户确认是否采纳。
@@ -28,7 +28,7 @@ python3 -I /opt/ecos/ecos-agent.pyz --version
 nix run github:openecos-projects/ecos-agent -- --version
 ```
 
-没有合适 Python 的 Linux x86-64 主机可解压完整的 onedir 包，保留
+没有合适 Python 的 Linux x86_64（glibc >= 2.34）主机可解压完整的 onedir 包，保留
 `_internal` 目录并执行 `ecos-agent/ecos-agent`。需要在 IDE 中长期使用或后台调参时，
 请把程序放到持久目录中，避免引用 AppImage 的临时挂载点。
 
@@ -92,12 +92,20 @@ flowchart LR
   Client -->|HTTP MCP| Web
 ```
 
-契约 v1 保留 28 个核心工具、2 个可选工具和 9 份手册。默认策略为
+契约 v1.3.0 提供 31 个核心工具、2 个可选工具和 9 份手册。默认策略为
 `read-only`。隔离试验使用 `candidate`，写源文件和采纳参数需要
 `workspace-write`。宿主策略和云端令牌权限可进一步收紧权限。工程中的
 `.ecc_agent_tuning/` 保存调参回执，`.ecc-agent-sim/` 保存仿真证据。
 外部仿真器可以执行工程输入，处理不可信 RTL 时请采用容器隔离、资源限制和
 只读 PDK 挂载。详见[安全策略](docs/security-policy.md)。
+
+## 本地自动调参
+
+先用 `ecc_project_info` 获取基线工作区 ID，再以 `candidate` 策略调用
+`ecc_tune_session`，指定目标、候选数量和时间预算。默认的 `balanced` 模式下，
+基线已达标就不会创建候选。核对 `stopReason` 和 `bestGoalSatisfied` 后再评审候选。
+[本地调参指南](docs/local-tuning.cn.md)介绍了 ICS55 v2 核心利用率策略、
+断线后找回会话的方法和采纳前的预览步骤。
 
 ## 开发与验证
 

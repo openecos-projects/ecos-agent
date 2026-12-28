@@ -4,26 +4,41 @@ import os
 import re
 from typing import Any
 
-_SECRET = re.compile(r"(?i)(?:^|_)(?:api_key|token|password|secret|access_key)$")
-_MASK = re.compile(
-    r"""(?i)(\bbearer\s+|\b[\w-]*(?:api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?)[^\s"',}]+"""
+_CREDENTIAL = (
+    r"(?:api[_-]?key|(?:private|secret|access)[_-]?key|(?:access|refresh|session|auth|id|api)"
+    r"[_-]?token|client[_-]?secret|token|password|passwd|secret|authorization)"
+)
+_SECRET = re.compile(r"(?i)(?:^|[_-])" + _CREDENTIAL + "$")
+_BEARER = re.compile(r"""(?i)(\bbearer\s+)(?:\[redacted\]|[^\s"',;}\]]+)""")
+_ASSIGNMENT = re.compile(
+    r"""(?i)((?<![\w-])[\w-]*""" + _CREDENTIAL + r"""["']?\s*[:=]\s*)"""
+    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\]|[^\s"',;}\]]+)"""
+)
+_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9])(?:(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-)[\w.-]+"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|eyJ[\w-]+\.[\w-]+\.[\w-]+)"
 )
 
 
+def _secret_key(key: str) -> bool:
+    return bool(_SECRET.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key)))
+
+
 def redact(value: Any) -> Any:
-    secrets = [v for k, v in os.environ.items() if _SECRET.search(k) and len(v) >= 6]
+    secrets = [v for k, v in os.environ.items() if _secret_key(k) and len(v) >= 6]
 
     def clean(item: Any) -> Any:
         if isinstance(item, str):
             for secret in secrets:
                 item = item.replace(secret, "[redacted]")
-            return _MASK.sub(r"\1[redacted]", item)
+            item = _BEARER.sub(r"\1[redacted]", item)
+            item = _ASSIGNMENT.sub(r"\1[redacted]", item)
+            return _TOKEN.sub("[redacted]", item)
         if isinstance(item, dict):
             return {
-                clean(k): "[redacted]" if _SECRET.search(str(k)) else clean(v)
-                for k, v in item.items()
+                clean(k): "[redacted]" if _secret_key(str(k)) else clean(v) for k, v in item.items()
             }
-        if isinstance(item, list):
+        if isinstance(item, (list, tuple)):
             return [clean(v) for v in item]
         return item
 

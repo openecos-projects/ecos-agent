@@ -22,5 +22,26 @@
       "extra": 1
     },
     "code": -32602
+  },
+  {
+    "name": "ecc_area_estimate",
+    "arguments": {
+      "frequencyMhz": true
+    },
+    "code": -32602
+  },
+  {
+    "name": "ecc_pdk_inspect",
+    "arguments": {
+      "pdk": ""
+    },
+    "code": -32602
+  },
+  {
+    "name": "ecc_timing_estimate",
+    "arguments": {
+      "top_paths": 11
+    },
+    "code": -32602
   }
 ]

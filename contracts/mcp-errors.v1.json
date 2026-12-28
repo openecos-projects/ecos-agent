@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "domain": "mcp",
+  "owner": "ecos-agent",
+  "slice_version": "1.0.0",
+  "requires_core": ">=1.0.0",
+  "visibility": "public",
+  "namespaces": ["mcp", "agent"],
+  "codes": {
+    "mcp.wire_budget_exceeded": {
+      "category": "contract",
+      "default_severity": "error",
+      "retry_mode": "with_changes",
+      "summary_en": "Serialized MCP frame exceeded the 16 KiB per-item or batch transport budget.",
+      "summary_zh": "序列化后的 MCP 响应帧超出 16 KiB 单项或整批传输预算。"
+    },
+    "mcp.request_id_too_large": {
+      "category": "validation",
+      "default_severity": "error",
+      "retry_mode": "with_changes",
+      "summary_en": "JSON-serialized JSON-RPC request ID exceeded the 1,024-byte ceiling.",
+      "summary_zh": "JSON 序列化后的 JSON-RPC 请求 ID 超出 1,024 字节上限。"
+    },
+    "mcp.protocol_version_unsupported": {
+      "category": "contract",
+      "default_severity": "error",
+      "retry_mode": "with_changes",
+      "summary_en": "Requested MCP protocol version is not supported by this server.",
+      "summary_zh": "请求的 MCP 协议版本不受当前服务端支持。"
+    },
+    "mcp.batch_not_supported": {
+      "category": "contract",
+      "default_severity": "error",
+      "retry_mode": "with_changes",
+      "summary_en": "JSON-RPC batch requests are disallowed under negotiated MCP protocol 2025-06-18.",
+      "summary_zh": "当前协商的 MCP 2025-06-18 协议不支持 JSON-RPC 批处理请求。"
+    },
+    "agent.stopped_tool_defect": {
+      "category": "tool_crash",
+      "default_severity": "blocker",
+      "retry_mode": "never",
+      "summary_en": "Autonomous agent halted immediately (0 retries) because an underlying EDA tool crashed.",
+      "summary_zh": "底层 EDA 工具发生异常崩溃，AI 自动闭环已立即 0 重试熔断（stopped_tool_defect）。"
+    },
+    "agent.authorization_required": {
+      "category": "auth_security",
+      "default_severity": "error",
+      "retry_mode": "with_changes",
+      "summary_en": "Requested action requires explicit A4 human authorization and verified plan_digest.",
+      "summary_zh": "请求的高风险操作需要显式 A4 人工确认及有效的 plan_digest 授权。"
+    },
+    "agent.attempt_duplicate_blocked": {
+      "category": "concurrency",
+      "default_severity": "warning",
+      "retry_mode": "with_changes",
+      "summary_en": "Identical attempt_signature was already executed; duplicate trial suppressed.",
+      "summary_zh": "相同的尝试签名（attempt_signature）已执行过，已阻止重复试验。"
+    }
+  }
+}

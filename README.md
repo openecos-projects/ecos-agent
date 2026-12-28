@@ -1,6 +1,6 @@
 # ecos-agent
 
-[简体中文](README.cn.md) · [Tool reference](docs/mcp-tools.md) · [Security](SECURITY.md) · [Migration](docs/migration-from-ecc.md)
+[简体中文](README.cn.md) · [Local tuning](docs/local-tuning.md) · [Tool reference](docs/mcp-tools.md) · [Security](SECURITY.md) · [Migration](docs/migration-from-ecc.md)
 
 Connect an MCP client to an OpenECOS project or ECC Cloud. Inspect RTL, diagnose
 a failing step, fork a candidate workspace, and compare the result before
@@ -31,8 +31,8 @@ nix run github:openecos-projects/ecos-agent -- --version
 ```
 
 For an offline host, verify the release checksums and copy the zipapp to a
-persistent path. On Linux x86-64 without a suitable Python, unpack the entire
-onedir archive and run `ecos-agent/ecos-agent`. Keep its `_internal` directory.
+persistent path. On Linux x86_64 (glibc >= 2.34) without a suitable Python,
+unpack the entire onedir archive and run `ecos-agent/ecos-agent`. Keep its `_internal` directory.
 
 ## Start a server
 
@@ -86,7 +86,7 @@ Public registration keys are `ecos-ecc` and `ecos_ecc` for Codex. Read the
 flowchart LR
   Client[Studio or IDE] --> CLI[CLI and bootstrap]
   CLI --> MCP[JSON-RPC registry]
-  Contract[Contract v1] --> MCP
+  Contract[Contract v1.3.0] --> MCP
   Contract --> Books[Playbooks and prompts]
   Books --> MCP
   MCP --> Guard[Validation and policy]
@@ -100,12 +100,21 @@ flowchart LR
   Client -->|HTTP MCP| Web
 ```
 
-[Contract v1](contracts/README.md) publishes 28 core tools, two optional tools
+[Contract v1.3.0](contracts/README.md) publishes 31 core tools, two optional tools
 and nine playbooks. `read-only` is the default. `candidate` permits isolated
 experiments. `workspace-write` includes baseline changes and source edits.
 External compilers and simulators execute project inputs. Isolate untrusted
 designs in a dedicated OS sandbox. See [policy](docs/security-policy.md) and
 [architecture](docs/architecture.md).
+
+## Local automatic tuning
+
+Use `ecc_project_info` to find the baseline workspace ID. Under the `candidate`
+policy, start `ecc_tune_session` with measurable targets and a trial budget.
+The default `balanced` objective skips trials if the baseline already passes.
+Check `stopReason` and `bestGoalSatisfied` before reviewing a candidate.
+The [standalone tuning guide](docs/local-tuning.md) covers the ICS55 v2
+utilization policy, session recovery and adoption previews.
 
 ## Development and release
 

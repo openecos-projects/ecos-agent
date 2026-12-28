@@ -1,8 +1,9 @@
 """Minimal public CLI double for the combinational configure fixture."""
 
-import json
 import sys
 from pathlib import Path
+
+from ecc_fixture import write_json
 
 args = sys.argv[1:]
 root = Path(args[args.index("--project") + 1])
@@ -20,11 +21,10 @@ if args[:2] == ["project", "apply"]:
 else:
     assert args[:2] == ["workspace", "create"] and args[-1] == "baseline"
     (root / "baseline").mkdir()
-    (root / "project.json").write_text(
-        json.dumps(
-            {
-                "base_design": {"top_module": "alu"},
-                "workspaces": [{"workspace_id": "baseline", "workspace_path": "baseline"}],
-            }
-        )
+    write_json(
+        root / "project.json",
+        {
+            "base_design": {"top_module": "alu"},
+            "workspaces": [{"workspace_id": "baseline", "workspace_path": "baseline"}],
+        },
     )

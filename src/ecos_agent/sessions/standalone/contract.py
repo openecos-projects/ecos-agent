@@ -1,3 +1,13 @@
+IR_TARGETS = {
+    # v1 measures the largest absolute voltage deviation, including ground bounce.
+    "maxIrDropMv": "irDropMv",
+    "maxVddDropMv": "vddDropMv",
+    "maxVssBounceMv": "vssBounceMv",
+    "maxVddDropRatio": "vddDropRatio",
+    "maxVssBounceRatio": "vssBounceRatio",
+    "maxWorstVoltageDeviationRatio": "worstVoltageDeviationRatio",
+}
+
 TARGETS = {
     "targetFrequencyMhz": "frequencyMhz",
     "minSetupWnsNs": "setupWnsNs",
@@ -5,5 +15,5 @@ TARGETS = {
     "maxDieAreaUm2": "dieAreaUm2",
     "maxDrcCount": "drcCount",
     "maxPowerMw": "powerMw",
-    "maxIrDropMv": "irDropMv",
+    **IR_TARGETS,
 }

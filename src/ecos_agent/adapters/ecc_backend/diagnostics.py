@@ -1,19 +1,25 @@
 """Normalize structured step failure and notice evidence for MCP."""
 
-import heapq
-import json
-import math
 import re
-import sys
 import tomllib
 from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
+from ecos_agent.adapters.ecc_backend.quality import (
+    SNAPSHOT,
+    measurements,
+    read_snapshot,
+    step_states,
+)
+from ecos_agent.adapters.ecc_backend.quality import number as _number
+from ecos_agent.adapters.ecc_backend.sta import timing_evidence
+from ecos_agent.adapters.ecc_backend.triage import attach_qor_v5_summary
+from ecos_agent.contracts.playbook_routing import route_diagnostic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
-from ecos_agent.runtime.filesystem import open_binary, read_bytes
+from ecos_agent.runtime.filesystem import open_binary
 from ecos_agent.security.output_budget import OutputBudgeter, json_text
 from ecos_agent.security.path_guard import PathGuard
 
@@ -35,16 +41,6 @@ _HINTS = {
     "hold_violation": "Inspect short data paths and clock skew before hold repair.",
     "unknown": "Inspect the full path report for delay components.",
 }
-
-
-def _number(value: object) -> float | None:
-    if (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and -sys.float_info.max <= value <= sys.float_info.max
-    ):
-        return float(value)
-    return None
 
 
 def _attribute(path: Arguments) -> Arguments:
@@ -104,13 +100,38 @@ def _attribute(path: Arguments) -> Arguments:
     }
 
 
+def extract_sta_attribution(workspace_path: Path) -> list[Arguments]:
+    result: Arguments = {}
+    attach_sta_attribution(result, workspace=workspace_path)
+    return result.get("staAttribution", [])
+
+
 def attach_sta_attribution(
-    result: Arguments, *, workspace: Path | None = None, limit: int = 5
+    result: Arguments,
+    *,
+    workspace: Path | None = None,
+    limit: int = 5,
+    snapshot: Arguments | None = None,
+    steps: Arguments | None = None,
 ) -> None:
     sta = (result.get("qor") or {}).get("sta") or {}
     paths = result.get("criticalPaths") or sta.get("criticalPaths")
-    rows = extract_sta_attribution(workspace) if workspace is not None else []
-    rows = rows or _summarize_paths(paths)
+    if workspace is None:
+        rows = _summarize_paths(paths)
+    else:
+        result.pop("staAttribution", None)
+        result.pop("staCoverage", None)
+        try:
+            if snapshot is None:
+                snapshot = read_snapshot(workspace, workspace.name)
+            local_paths, coverage = timing_evidence(
+                workspace, snapshot, steps or step_states(snapshot)
+            )
+        except (OSError, ValueError):
+            return
+        if coverage:
+            result["staCoverage"] = coverage
+        rows = _summarize_paths(local_paths)
     if rows:
         result.setdefault("staAttribution", rows[:limit])
         if isinstance(paths, list) and not OutputBudgeter(16384).fits_wire_budget(
@@ -127,41 +148,6 @@ def _summarize_paths(paths: object) -> list[Arguments]:
     return (
         [_attribute(p) for p in paths[:5] if isinstance(p, dict)] if isinstance(paths, list) else []
     )
-
-
-def _slack(path: Arguments) -> float:
-    slack = _number(path.get("slack_ns", path.get("slackNs")))
-    return slack if slack is not None else math.inf
-
-
-def extract_sta_attribution(workspace_path: Path) -> list[Arguments]:
-    guard = PathGuard(workspace_path)
-    for pattern in (
-        "*/analysis/sta_timing_issues.json",
-        "*/sta_timing_issues.json",
-        "*/feature/**/timing_paths.json",
-        "*/analysis/timing_paths.json",
-        "*/analysis/timing_summary.json",
-        "*/timing_paths.json",
-        "*/timing_summary.json",
-    ):
-        candidates = []
-        for file in sorted(workspace_path.glob(pattern)):
-            try:
-                file = guard.resolve_unlinked(file)
-                if not file.is_file() or file.stat().st_size > 16 * 1024 * 1024:
-                    continue
-                data = json.loads(read_bytes(file))
-            except (ValueError, OSError):
-                continue
-            if isinstance(data, dict):
-                data = data.get("issues", data.get("paths", data.get("criticalPaths", [])))
-            if isinstance(data, list):
-                candidates.extend(p for p in data if isinstance(p, dict))
-                candidates = heapq.nsmallest(5, candidates, key=_slack)
-        if candidates:
-            return _summarize_paths(candidates)
-    return []
 
 
 def clock_settings(data: Arguments) -> tuple[bool | None, float | None]:
@@ -245,9 +231,10 @@ def log_mode(args: Arguments) -> str | None:
 def failure_record(row: Arguments) -> Arguments:
     failure = row.get("failure")
     raw = failure if isinstance(failure, dict) else {}
-    if not raw and not row.get("failure_kind"):
+    if not raw and not row.get("failure_kind") and not row.get("failure_code"):
         return {}
-    return {
+    # Preserve all canonical DiagnosticRecord v2 fields without stripping authoritative metadata.
+    out: Arguments = {
         "kind": raw.get("kind") or row.get("failure_kind"),
         "code": raw.get("code") or row.get("failure_code"),
         "reason": row.get("reason") or raw.get("reason") or raw.get("summary"),
@@ -258,6 +245,30 @@ def failure_record(row: Arguments) -> Arguments:
         "hint": raw.get("hint") or row.get("hint"),
         "evidence": raw.get("evidence", []),
     }
+    for preserved_key in (
+        "schema_version",
+        "occurrence_id",
+        "fingerprint",
+        "category",
+        "severity",
+        "confidence",
+        "origin",
+        "producer",
+        "outcome",
+        "termination_refs",
+        "facts",
+        "actions",
+        "repro_ref",
+        "cause_step",
+        "recovery_start_step",
+        "blocked_steps",
+        "affected_steps",
+    ):
+        if preserved_key in raw and raw[preserved_key] is not None:
+            out[preserved_key] = raw[preserved_key]
+    # P1-N19: Route every canonical diagnostic through the controlled Playbook / A0 crash circuit breaker.
+    out["routing"] = route_diagnostic(out).as_dict()
+    return out
 
 
 def step_notices(row: Arguments) -> Iterable[Arguments]:
@@ -271,8 +282,10 @@ def enrich_diagnosis(
     project_args: list[str],
     workspace: Path,
     project_config: Path,
+    workspace_id: str | None = None,
 ) -> None:
     status_settings = []
+    rows = []
     with suppress(OSError, ValueError):
         status = runner.run("status", *project_args, "--json")
         rows = status if isinstance(status, list) else []
@@ -294,6 +307,25 @@ def enrich_diagnosis(
                     result.setdefault(key, value)
         result.setdefault("stepFailures", failures)
         result.setdefault("notices", notices)
+        # P1-N19: Surface aggregated playbook routing & A0 crash circuit-breaker state on diagnosis payload.
+        routings = [
+            {"step": f.get("step"), "code": f.get("code"), **f["routing"]}
+            for f in failures
+            if isinstance(f.get("routing"), dict)
+        ]
+        if routings:
+            result.setdefault("diagnosticRouting", routings)
+            halted = next((r for r in routings if r.get("halt_reason")), None)
+            if halted is not None:
+                result.setdefault(
+                    "circuitBreaker",
+                    {
+                        "halted": True,
+                        "reason": halted["halt_reason"],
+                        "max_auto_tier": halted.get("max_auto_tier", "A0"),
+                        "automatic_allowed": False,
+                    },
+                )
     _add_clockless_fields(result, status_settings, workspace, project_config)
     with suppress(OSError, ValueError):
         events = runner.run(
@@ -304,7 +336,19 @@ def enrich_diagnosis(
             if records:
                 result.setdefault("warningEvents", records)
 
-    attach_sta_attribution(result, workspace=workspace)
+    result.pop("staAttribution", None)
+    result.pop("staCoverage", None)
+    attach_qor_v5_summary(result, workspace=workspace)
+    # Preserve CLI diagnostics even when the optional snapshot is unreadable.
+    with suppress(OSError, ValueError):
+        snapshot = read_snapshot(workspace, workspace_id or workspace.name)
+        steps = step_states(snapshot, rows)
+        attach_sta_attribution(result, workspace=workspace, snapshot=snapshot, steps=steps)
+        if metrics := measurements(snapshot, steps, root=workspace):
+            result["metrics"] = metrics
+            result["metricsSource"] = SNAPSHOT
+            if "workspaceRevision" in snapshot:
+                result["workspaceRevision"] = snapshot["workspaceRevision"]
 
 
 def step_events(rows: Iterable[Arguments], args: Arguments) -> list[Arguments]:

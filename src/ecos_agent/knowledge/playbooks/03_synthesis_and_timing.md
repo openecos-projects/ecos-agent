@@ -2,6 +2,21 @@
 
 Use committed reports to establish the starting point before changing constraints.
 
+## Check RTL before place and route
+
+Run `ecc_timing_estimate` in local mode with candidate permission for fast
+feedback before launching full placement and routing (P&R). Start with
+`{"top":"counter","clock":"clk","frequency_mhz":100}` or supply a project
+SDC with `sdc`. Check `sdcSource` and the clock period before comparing runs.
+For a clockless design use `no_clock=true` and check the virtual clock budget.
+
+Use the default `fast-timing-v1` profile for RTL iteration. Inspect
+`postSynthSta.pathGroups` and `criticalPaths` for the worst slack, endpoints
+and logic depth. Try `timing-opt-v1` under the same constraints for marginal
+slack. If mapping stops, inspect `areaSummary` for memories or unknown cells.
+Zero-wireload Fmax excludes routing and clock-tree effects. Verify timing
+with the full flow and signoff reports.
+
 ## Inspect the flow
 
 1. Pass the exact `workspaceId` from `ecc_project_info` (for example, `baseline`).

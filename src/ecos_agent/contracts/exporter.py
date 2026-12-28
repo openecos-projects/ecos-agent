@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ecos_agent.contracts.catalog import TOOLS
 from ecos_agent.contracts.loader import CONTRACT, DIGEST, FILENAME, RAW
+from ecos_agent.core.atomic import write_bytes_atomic
 
 
 def check() -> str:
@@ -44,4 +45,4 @@ def export(path: Path | None) -> None:
     if path is None:
         sys.stdout.buffer.write(RAW)
     else:
-        path.write_bytes(RAW)
+        write_bytes_atomic(path, RAW)

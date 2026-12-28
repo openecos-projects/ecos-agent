@@ -2,25 +2,10 @@
 
 import os
 import shutil
-import stat
 import sys
 from pathlib import Path
 
-
-def trusted_path() -> str:
-    entries = []
-    for entry in os.get_exec_path():
-        path = Path(entry)
-        try:
-            if (
-                path.is_absolute()
-                and path.resolve() != Path.cwd()
-                and not path.stat().st_mode & stat.S_IWOTH
-            ):
-                entries.append(entry)
-        except OSError:
-            continue
-    return os.pathsep.join(entries)
+from ecos_agent.security.environment import trusted_path
 
 
 def executable(value: str) -> str | None:

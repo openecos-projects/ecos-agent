@@ -92,3 +92,44 @@ def _review_findings(report: Arguments, guard: PathGuard) -> list[Arguments]:
         }
         for row in (findings or hotspots)[:_FINDING_LIMIT]
     ]
+
+
+def freshness(report: Arguments) -> Arguments:
+    return {
+        key: report[key]
+        for key in (
+            "freshness",
+            "freshness_reason",
+            "stale",
+            "stale_steps",
+            "stale_reasons",
+            "previous_success_at",
+            "preserved_downstream",
+            "preserved_steps",
+            "resume_cmd",
+            "review_scope",
+        )
+        if key in report
+    }
+
+
+def failure_summary(result: object, step: str) -> Arguments:
+    for row in _records(result):
+        if row.get("kind") == "failure" and row.get("step") == step:
+            return {
+                key: row[key][:512] if isinstance(row[key], str) else row[key]
+                for key in (
+                    "step",
+                    "section",
+                    "state",
+                    "failed",
+                    "reason",
+                    "advice",
+                    "causes",
+                    "detail",
+                    "doctor_cmd",
+                    "rerun_cmd",
+                )
+                if key in row and isinstance(row[key], (str, bool, int))
+            }
+    return {}

@@ -8,6 +8,7 @@ a = Analysis(
     pathex=[str(src)],
     datas=[
         (str(pkg / "contracts/mcp_contract.v1.json"), "ecos_agent/contracts"),
+        (str(pkg / "contracts/diagnostic-playbook-routing.v1.json"), "ecos_agent/contracts"),
         (str(pkg / "knowledge/playbooks/*.md"), "ecos_agent/knowledge/playbooks"),
     ],
     hiddenimports=["ecos_agent.knowledge.playbooks"],

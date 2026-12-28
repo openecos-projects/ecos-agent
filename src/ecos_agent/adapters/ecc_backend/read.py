@@ -14,8 +14,10 @@ from ecos_agent.adapters.ecc_backend.diagnostics import (
     read_clock_config,
 )
 from ecos_agent.adapters.ecc_backend.mpc import validate_mpc
+from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
 from ecos_agent.adapters.rtl import files as local_files
 from ecos_agent.adapters.rtl import simulation as local_sim
+from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import open_binary
@@ -83,18 +85,28 @@ class LocalRead:
             "--json",
             accepted=(0, 6),
         )
+        if isinstance(result.get("preflight"), dict):
+            result["preflight"].update(preflight_summary(result["preflight"]))
         enrich_diagnosis(
-            result, self.runner, project_args, project.workspace(workspace_id), project.config_path
+            result,
+            self.runner,
+            project_args,
+            project.workspace(workspace_id),
+            project.config_path,
+            workspace_id=workspace_id,
         )
         if args.get("includeMpc") is True:
             result["mpc"] = self.mpc_validate(args)
         for key, limit in (
             ("findings", "maxFindings"),
+            ("diagnostics", "maxFindings"),
             ("staAttribution", "maxCriticalPaths"),
             ("criticalPaths", "maxCriticalPaths"),
             ("drcHotspots", "maxDrcHotspots"),
         ):
             if limit in args and isinstance(result.get(key), list):
+                if len(result[key]) > args[limit] and key != "findings":
+                    result[key + "Total"] = len(result[key])
                 result[key] = result[key][: args[limit]]
         return result
 
@@ -230,5 +242,5 @@ def import_macro_content(
 ) -> object:
     with tempfile.TemporaryDirectory(prefix="ecc-macro-") as tmp:
         path = Path(tmp) / "macro_location.tcl"
-        path.write_text(content, encoding="utf-8")
+        write_bytes_atomic(path, content.encode())
         return runner.run("macro", "import", *args, "--", str(path))

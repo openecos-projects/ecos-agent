@@ -8,7 +8,7 @@ from ecos_agent.adapters.cloud.client import CloudClient, CloudHTTPError
 from ecos_agent.adapters.cloud.rest import geometry as geometry
 from ecos_agent.adapters.cloud.rest import waveform as waveform
 from ecos_agent.adapters.cloud.rest.jobs import latest_job_id
-from ecos_agent.adapters.cloud.rest.runtime import compact_runtime
+from ecos_agent.adapters.cloud.rest.runtime import compact_capabilities, compact_diagnostics
 from ecos_agent.adapters.ecc_backend.diagnostics import (
     attach_sta_attribution,
     log_mode,
@@ -55,16 +55,25 @@ class CloudTools:
         self.policy = policy
 
     def capabilities(self, _args: Arguments) -> object:
-        return {
-            "user": self.client.request("GET", "/api/auth/me"),
-            "runtime": compact_runtime(self.client.request("GET", "/api/system/runtime")),
-        }
+        return compact_capabilities(
+            self.client.request("GET", "/api/auth/me"),
+            self.client.request("GET", "/api/system/runtime"),
+        )
 
     def list_projects(self, _args: Arguments) -> object:
         return self.client.request("GET", "/api/projects")
 
     def project_info(self, args: Arguments) -> object:
         return self.client.request("GET", _project(args))
+
+    def area_estimate(self, _args: Arguments) -> object:
+        raise ToolError("Stage A synthesis requires local mode with ecc area-estimate.")
+
+    def timing_estimate(self, _args: Arguments) -> object:
+        raise ToolError("Timing estimation requires local mode with ecc timing-estimate.")
+
+    def pdk_inspect(self, _args: Arguments) -> object:
+        raise ToolError("PDK inspection requires local mode with ecc pdk inspect.")
 
     def project_configure(self, args: Arguments) -> object:
         path = _project(args)
@@ -94,6 +103,7 @@ class CloudTools:
         result = self.client.request("GET", _workspace(args) + "/diagnostics", query=query)
         if isinstance(result, dict):
             attach_sta_attribution(result, limit=args.get("maxCriticalPaths", 5))
+            return compact_diagnostics(result)
         return result
 
     def read_report(self, args: Arguments) -> object:
@@ -364,12 +374,8 @@ class CloudTools:
             )
             if sim_id is None:
                 raise ToolError("No saved simulation waveform")
-        return waveform.waveform_inspect(
-            self.client,
-            base + "/" + _segment(sim_id) + "/waveform",
-            sim_id,
-            args,
-        )
+        path = base + "/" + _segment(sim_id) + "/waveform"
+        return waveform.waveform_inspect(self.client, path, sim_id, args)
 
     def geometry_probe(self, args: Arguments) -> object:
         if not args.get("workspaceId"):

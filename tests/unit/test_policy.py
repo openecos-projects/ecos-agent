@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from ecc_fixture import write_json
 
 from ecos_agent.core.models import PolicyTier
 from ecos_agent.security.output_budget import OutputBudgeter
@@ -36,24 +37,23 @@ def test_workspace_ids_reject_invalid_names(name):
 
 
 def test_candidate_manifest_lineage_and_baseline(tmp_path):
-    (tmp_path / "project.json").write_text(
-        json.dumps(
-            {
-                "workspaces": [
-                    {"workspace_id": "named", "tags": ["ai_candidate"]},
-                    {
-                        "workspace_id": "variant",
-                        "source_workspace_id": "default",
-                        "status": "success",
-                    },
-                    {
-                        "workspace_id": "cand_baseline",
-                        "source_workspace_id": "default",
-                        "status": "baseline",
-                    },
-                ]
-            }
-        )
+    write_json(
+        tmp_path / "project.json",
+        {
+            "workspaces": [
+                {"workspace_id": "named", "tags": ["ai_candidate"]},
+                {
+                    "workspace_id": "variant",
+                    "source_workspace_id": "default",
+                    "status": "success",
+                },
+                {
+                    "workspace_id": "cand_baseline",
+                    "source_workspace_id": "default",
+                    "status": "baseline",
+                },
+            ]
+        },
     )
     assert [
         is_candidate_workspace(name, tmp_path)
@@ -78,8 +78,9 @@ def test_output_budget_counts_utf8_and_json_escaping():
     assert result["truncated"] is True
     assert result["original_bytes"] > 1024
     assert result["max_bytes"] == 1024
-    assert result["data"].startswith('{"value":')
-    assert "�" not in result["data"]
+    assert isinstance(result["hint"], str) and result["hint"]
+    assert "data" not in result  # P0-10 / ADR-D3: no broken sliced JSON string preview
+    assert "\ufffd" not in encoded
 
 
 def test_simulation_and_file_edit_policy_at_dispatch():
