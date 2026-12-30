@@ -20,7 +20,7 @@ date, contractVersion, aiKitVersion, aiContractVersion, eccVersion and
 eccFeVersion independent. Pin the contract digest separately. Record all
 available values with benchmark evidence and calibrated priors.
 
-The primary CI matrix uses CPython 3.11, 3.12 and 3.13 on Linux. Use a
+The primary CI matrix uses CPython 3.10, 3.11, 3.12 and 3.13 on Linux. Use a
 host-compatible CPython for PyInstaller. A Nix libpython can require a newer
 glibc than the platform bootloader provides. Build distributable onedir archives
 on the oldest supported Linux image. The Nix package uses its own interpreter

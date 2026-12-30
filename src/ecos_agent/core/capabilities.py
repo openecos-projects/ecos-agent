@@ -1,10 +1,13 @@
-from enum import StrEnum
+from enum import Enum
 
 
-class CapabilityProfile(StrEnum):
+class CapabilityProfile(str, Enum):
     CORE = "core"
     FRONTEND = "frontend"
     GEOMETRY = "local-geometry"
+
+    def __str__(self) -> str:
+        return self.value
 
 
 def profiles(optional: dict[str, str | None]) -> list[CapabilityProfile]:

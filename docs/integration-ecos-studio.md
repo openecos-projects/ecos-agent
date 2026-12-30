@@ -8,7 +8,7 @@ with the following priority.
 
 1. Respect ECOS_AGENT_BIN. Report an invalid explicit override.
 2. Check the persistent managed tool:ecos-agent installation.
-3. Check the bundled zipapp with a verified Python 3.11 or newer.
+3. Check the bundled zipapp with a verified Python 3.10 or newer.
 4. Search trusted PATH for ecos-agent and then ecc-mcp.
 5. Offer the managed onedir package for Linux x86_64 (glibc >= 2.34) on old
    or offline hosts. Show a diagnostic if it cannot run.

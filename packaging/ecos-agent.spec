@@ -1,4 +1,5 @@
 # Linux onedir. Keep package data discoverable through importlib.resources.
+import sys
 from pathlib import Path
 
 src = Path(SPECPATH).parent / "src"
@@ -11,7 +12,7 @@ a = Analysis(
         (str(pkg / "contracts/diagnostic-playbook-routing.v1.json"), "ecos_agent/contracts"),
         (str(pkg / "knowledge/playbooks/*.md"), "ecos_agent/knowledge/playbooks"),
     ],
-    hiddenimports=["ecos_agent.knowledge.playbooks"],
+    hiddenimports=["ecos_agent.knowledge.playbooks"] + (["tomllib"] if sys.version_info >= (3, 11) else []),
     excludes=[
         "torch", "numpy", "scipy", "klayout", "pandas", "matplotlib", "tkinter",
         "pytest", "jsonschema", "chipcompiler", "fecompiler", "IPython",

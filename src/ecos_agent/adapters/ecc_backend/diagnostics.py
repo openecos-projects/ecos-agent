@@ -1,7 +1,6 @@
 """Normalize structured step failure and notice evidence for MCP."""
 
 import re
-import tomllib
 from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
@@ -19,6 +18,7 @@ from ecos_agent.adapters.ecc_backend.triage import attach_qor_v5_summary
 from ecos_agent.contracts.playbook_routing import route_diagnostic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
+from ecos_agent.core.toml import load as load_toml
 from ecos_agent.runtime.filesystem import open_binary
 from ecos_agent.security.output_budget import OutputBudgeter, json_text
 from ecos_agent.security.path_guard import PathGuard
@@ -170,7 +170,7 @@ def clock_settings(data: Arguments) -> tuple[bool | None, float | None]:
 
 def read_clock_config(path: Path) -> tuple[bool | None, float | None]:
     with suppress(OSError, ValueError), open_binary(path) as stream:
-        return clock_settings(tomllib.load(stream))
+        return clock_settings(load_toml(stream))
     return None, None
 
 

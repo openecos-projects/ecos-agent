@@ -1,10 +1,11 @@
 import json
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import pytest
+
+from ecos_agent.core import toml as tomllib
 
 _CLOUD_ARGS = ("--mode", "cloud", "--cloud-url", "https://factory.openecos.com/eda")
 _HTTP_ARGS = ("--transport", "http")

@@ -2,7 +2,6 @@
 
 import re
 import sys
-import tomllib
 from pathlib import Path
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
@@ -11,6 +10,7 @@ from ecos_agent.adapters.rtl.files import read_text, walk_files
 from ecos_agent.adapters.rtl.source_text import RTL_SUFFIXES, source_path
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
+from ecos_agent.core.toml import loads as loads_toml
 from ecos_agent.runtime.project import LocalProject
 from ecos_agent.security.output_budget import OutputBudgeter, json_text
 from ecos_agent.security.path_guard import PathGuard
@@ -132,7 +132,7 @@ def _discover(
 def _default_clock(template: Path) -> tuple[str, float]:
     # A single primary clock can be expressed by scalar design settings.
     # Preserve richer timing inputs for an explicit user edit.
-    values = tomllib.loads(read_text(template))
+    values = loads_toml(read_text(template))
     active = {
         key: "\n".join(
             line.strip()
@@ -157,7 +157,7 @@ def project_configure(
     guard = PathGuard(project.path)
     config = guard.resolve_unlinked("ecc.toml")
     guard.resolve_unlinked("project.json")
-    doc = tomllib.loads(read_text(config)) if config.is_file() else {}
+    doc = loads_toml(read_text(config)) if config.is_file() else {}
     design = doc.get("design", {})
     base = project.manifest.get("base_design", {})
     current = {

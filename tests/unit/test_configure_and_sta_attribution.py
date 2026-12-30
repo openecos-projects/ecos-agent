@@ -1,5 +1,4 @@
 import sys
-import tomllib
 from pathlib import Path
 from unittest.mock import Mock, call
 
@@ -11,6 +10,7 @@ from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.configure import project_configure
 from ecos_agent.adapters.ecc_backend.diagnostics import enrich_diagnosis
 from ecos_agent.contracts.catalog import CANONICAL_TOOLS
+from ecos_agent.core import toml as tomllib
 from ecos_agent.core.models import PolicyTier
 from ecos_agent.runtime.project import LocalProject
 
