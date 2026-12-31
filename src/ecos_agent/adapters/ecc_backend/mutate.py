@@ -5,7 +5,7 @@ import uuid
 from ecos_agent.adapters.ecc_backend.read import LocalRead, import_macro_content
 from ecos_agent.adapters.rtl import files as local_files
 from ecos_agent.adapters.rtl import simulation as local_sim
-from ecos_agent.core.errors import ToolError
+from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.core.models import Arguments, PolicyTier
 from ecos_agent.runtime.project import LocalProject
 from ecos_agent.security.output_budget import json_text
@@ -26,6 +26,16 @@ def _assignments(args: Arguments) -> list[str]:
         for operation in ("set", "unset")
         for value in args.get(operation + "s", [])
     ]
+
+
+def _selector_error(code: str, reason: str, hint: str) -> StructuredToolError:
+    message = {
+        "selector_conflict": "Invalid candidate run selector combination",
+        "force_requires_only": "force requires only",
+    }.get(code, code)
+    return StructuredToolError(
+        message, {"status": "failed", "code": code, "reason": reason, "hint": hint}
+    )
 
 
 class LocalMutate:
@@ -117,10 +127,36 @@ class LocalMutate:
     def candidate_run_args(self, project: LocalProject, args: Arguments) -> list[str]:
         candidate = args["candidateId"]
         self.validate_candidate(project, candidate)
+        if "only" in args and ("from" in args or "to" in args or args.get("resume")):
+            raise _selector_error(
+                "selector_conflict",
+                "Cannot combine 'only' with 'from', 'to', or 'resume'.",
+                "Use 'only' by itself, a 'from'/'to' range, or 'resume'.",
+            )
+        if args.get("force") and "only" not in args:
+            raise _selector_error(
+                "force_requires_only",
+                "'force' requires 'only' to select a single step.",
+                "Pass 'only' with 'force': true, or specify a 'from'/'to' range.",
+            )
+        if "from" in args and args.get("resume"):
+            raise _selector_error(
+                "selector_conflict",
+                "Cannot combine 'from' with 'resume'.",
+                "Specify 'from' and 'to', or 'resume' (optionally with 'to').",
+            )
+        resume = "from" not in args and "only" not in args
+        if resume and "to" in args and args.get("resume") is False:
+            raise _selector_error(
+                "flow_range_requires_pair",
+                "Standalone 'to' requires either 'from' or 'resume': true.",
+                "Specify both 'from' and 'to', or omit 'resume' / set 'resume': true to resume through 'to'.",
+            )
         options = _options(args, {"from": "from", "to": "to", "only": "only"})
-        options.extend(f"--{key}" for key in ("resume", "force") if args.get(key))
-        if not options:
+        if resume:
             options.append("--resume")
+        if args.get("force"):
+            options.append("--force")
         return ["run", *project.cli_args(candidate), *options, "--plain"]
 
     def candidate_run(self, args: Arguments) -> Arguments:

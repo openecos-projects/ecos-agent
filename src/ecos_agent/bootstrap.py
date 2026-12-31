@@ -162,7 +162,7 @@ def _discover(
             "ecc_file_patch": writer.file_patch,
             "ecc_sim_run": writer.sim_run,
             "ecc_waveform_inspect": reader.waveform_inspect,
-            "ecc_geometry_probe": reader.geometry_probe,
+            "ecc_geometry_probe": bounded(reader.geometry_probe, budget, summaries.geometry),
             "ecc_fastcheck": lambda a: fastcheck(reader.project(a), a),
             "ecc_project_configure": lambda a: project_configure(
                 reader.project(a), reader.runner, a
@@ -183,7 +183,7 @@ def _discover(
                 frontend_bindings(FrontendCliProvider(context.project_root, reader.runner, binary))
             )
         if optional["chipgeom_probe_cli"]:
-            handlers["ecc_geom_probe"] = reader.geom_probe
+            handlers["ecc_geom_probe"] = bounded(reader.geom_probe, budget, summaries.geometry)
     if handlers.keys() != {spec.name for spec in specs}:
         raise ValueError("Contract and handler map disagree")
     bindings = [ToolBinding(spec, handlers[spec.name]) for spec in specs]

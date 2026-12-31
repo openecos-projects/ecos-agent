@@ -49,16 +49,103 @@ def run_result(out: Brief, value: object, _args: Arguments) -> None:
         out.update(fields(value, "output", limit=768))
 
 
+def _query_preview(query: Arguments, count: int) -> Arguments:
+    preview = {}
+    for key, item in query.items():
+        if isinstance(item, list):
+            preview[key] = item[:count]
+            if len(item) > count:
+                preview[key + "_truncated"] = True
+        elif isinstance(item, dict):
+            preview[key] = _query_preview(item, count)
+        else:
+            preview[key] = item
+    return preview
+
+
+def geometry(out: Brief, value: object, args: Arguments) -> None:
+    if not isinstance(value, dict):
+        return
+    out.update(
+        fields(
+            value,
+            "available reason manifest schema_version design bbox shape_count owner_count name_count "
+            "site_count master_count via_count grid_count connectivity_count net_count bus_count "
+            "group_count layer_count view_tile_count omittedLargeFieldsTruncated "
+            "omittedLargeFields owner_type_counts",
+        )
+    )
+    for key in (
+        "name_query net_query instance_query pin_query bus_query group_query owner_query "
+        "owner_type_query shape_query layer_query point_query"
+    ).split():
+        query = value.get(key)
+        if isinstance(query, dict):
+            for count in (32, 8, 1, 0):
+                if out.put(key, _query_preview(query, count)):
+                    break
+        elif query is not None:
+            out.put(key, query)
+    out.add(
+        "layers",
+        (
+            fields(row, "layer_id name type display_role direction shape_count")
+            for row in records(value.get("layers"))
+        ),
+    )
+    out.update(fields(value, "delta snapshot_write memory"))
+
+
+def _triage(out: Brief, data: object) -> None:
+    if not isinstance(data, dict):
+        return
+    core = "verdict failureDomain closureGap"
+    triage = fields(
+        data, core + " qualityPotentialScore qualityPotentialStatus criticalPathAnatomy"
+    )
+    warning = data.get("preRouteEarlyWarning")
+    if isinstance(warning, dict):
+        triage["preRouteEarlyWarning"] = {
+            **fields(warning, "triggered severity rerunFromStep"),
+            "advisoryOnly": True,
+        }
+    if triage and not out.put("qorTriage", triage):
+        if compact := fields(triage, core + " preRouteEarlyWarning"):
+            out.put("qorTriage", compact)
+
+
+def _coverage(out: Brief, data: object) -> None:
+    if not isinstance(data, dict) or out.put("staCoverage", data):
+        return
+    counts = "total_violating_endpoints reported_violating_endpoints"
+    totals = fields(
+        data, counts + " details_truncated endpoints_truncated coverageTotal missing_corners"
+    )
+    compact = {}
+    for key, value in totals.items():
+        if out.put("staCoverage", {**compact, key: value}):
+            compact[key] = value
+    corners = []
+    for row in records(data.get("coverage")):
+        corners.append(fields(row, "corner analysis_type coverage_status " + counts))
+        if not out.put("staCoverage", {**compact, "coverage": corners.copy()}):
+            break
+
+
 def diagnosis(out: Brief, value: object, args: Arguments) -> None:
     if not isinstance(value, dict):
         return
-    out.update(fields(value, "status circuitBreaker recovery_start_step noClock noClockBudgetNs"))
+    out.update(
+        fields(
+            value,
+            "status circuitBreaker recovery_start_step no_clock noClock noClockBudgetNs noClockBudgetSource",
+        )
+    )
     if isinstance(value.get("preflight"), dict):
         preflight = preflight_summary(value["preflight"])
         if not out.put("preflight", preflight) and "blockers" in preflight:
             preflight["blockers"] = preflight["blockers"][:1]
             out.put("preflight", preflight)
-    out.update(fields(value, "staCoverage"))
     cause = fields(value.get("root_cause"), _DIAGNOSTIC)
     if cause:
         out.put("root_cause", cause)
@@ -67,7 +154,8 @@ def diagnosis(out: Brief, value: object, args: Arguments) -> None:
         out.add("stepFailures", [fields(failures[0], "step code kind reason")])
     out.metrics("metrics", value.get("metrics"))
     out.update(fields(value, "metricsSource workspaceRevision"))
-    out.update(fields(value, "checklist flow qor noClockBudgetSource"))
+    _triage(out, value.get("qorTriage"))
+    out.update(fields(value, "checklist flow qor"))
     out.put(
         "hint",
         "Use ecc_read_report with stepId for blocked steps, or ecc_read_log for execution failures.",
@@ -87,15 +175,7 @@ def diagnosis(out: Brief, value: object, args: Arguments) -> None:
             for r in records(value.get("staAttribution"))[: args.get("maxCriticalPaths", 2)]
         ),
     )
-    triage = fields(value.get("qorTriage"), "verdict failureDomain closureGap criticalPathAnatomy")
-    warning = (value.get("qorTriage") or {}).get("preRouteEarlyWarning")
-    if isinstance(warning, dict):
-        triage["preRouteEarlyWarning"] = {
-            **fields(warning, "triggered severity rerunFromStep"),
-            "advisoryOnly": True,
-        }
-    if triage:
-        out.put("qorTriage", triage)
+    _coverage(out, value.get("staCoverage"))
     if args.get("includeMpc"):
         out.put("mpc", value.get("mpc"))
     for key in ("diagnostics", "findings"):

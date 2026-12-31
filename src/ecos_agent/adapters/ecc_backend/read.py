@@ -18,7 +18,7 @@ from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
 from ecos_agent.adapters.rtl import files as local_files
 from ecos_agent.adapters.rtl import simulation as local_sim
 from ecos_agent.core.atomic import write_bytes_atomic
-from ecos_agent.core.errors import ToolError
+from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import open_binary
 from ecos_agent.runtime.project import LocalProject
@@ -133,9 +133,28 @@ class LocalRead:
             if "level" in args:
                 options.extend(("--level", args["level"]))
             selection = ["--", step] if step is not None else []
-            return self.runner.run(
-                "log", *project.cli_args(args["workspaceId"]), *options, *selection
-            )
+            try:
+                return self.runner.run(
+                    "log", *project.cli_args(args["workspaceId"]), *options, *selection
+                )
+            except StructuredToolError as exc:
+                if (
+                    exc.payload.get("log_status") != "missing"
+                    or "code" in exc.payload
+                    or "reason" in exc.payload
+                ):
+                    raise
+                record: Arguments = {
+                    "step": exc.payload.get("step") or step,
+                    "log_status": "missing",
+                    "hint": (
+                        "No log exists for this step (it may not have started or may be gate-blocked). "
+                        "Use ecc_diagnose or ecc_workspace_status to inspect blocking prerequisites."
+                    ),
+                }
+                if isinstance(exc.payload.get("source"), str):
+                    record["source"] = exc.payload["source"]
+                return [record]
         if not step and not query:
             raise ToolError("Provide stepId or query")
         guard = PathGuard(project.workspace(args["workspaceId"]))

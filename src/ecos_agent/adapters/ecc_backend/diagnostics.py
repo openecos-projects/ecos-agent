@@ -39,6 +39,7 @@ _HINTS = {
     "interconnect_dominated": "Review place.target_density, floorplan.core_util and macro spacing.",
     "clock_skew": "Inspect launch and capture clock latency and CTS balance.",
     "hold_violation": "Inspect short data paths and clock skew before hold repair.",
+    "io_or_clock_constraint": "Review IO delay constraints, launch/capture clock relationships, and clock-domain transfers before tuning placement.",
     "unknown": "Inspect the full path report for delay components.",
 }
 
@@ -67,7 +68,20 @@ def _attribute(path: Arguments) -> Arguments:
     if has_arcs:
         cell = _number(delays["cell"]) if cell is None else cell
         net = _number(delays["net"]) if net is None else net
-    ratio = net / (cell + net) if cell is not None and net is not None and cell + net > 0 else None
+    levels_val = (
+        _number(path.get("logicLevels", path.get("logic_levels"))) if not stages else levels
+    )
+    total_delay = cell + net if cell is not None and net is not None else None
+    ratio = None
+    if net is not None and total_delay is not None and total_delay > 0:
+        ratio = net / total_delay
+    start_pt = str(path.get("start_point") or path.get("startPoint") or "")
+    end_pt = str(path.get("end_point") or path.get("endPoint") or "")
+    launch_clk = path.get("launch_clock") or path.get("launchClock")
+    capture_clk = path.get("capture_clock") or path.get("captureClock")
+    arrival = _number(path.get("arrival_ns", path.get("arrivalNs")))
+    is_io_path = bool((start_pt and ":" not in start_pt) or (end_pt and ":" not in end_pt))
+    cross_clock = bool(launch_clk and capture_clk and launch_clk != capture_clk)
     slack = _number(path.get("slack_ns", path.get("slackNs")))
     skew = _number(path.get("clock_network_delay_delta_ns", path.get("clockNetworkDelayDeltaNs")))
     check = path.get("analysis_type") or path.get("analysisType") or path.get("check_type")
@@ -77,20 +91,33 @@ def _attribute(path: Arguments) -> Arguments:
         check == "setup" and slack is not None and slack < 0 and skew is not None and skew <= slack
     ):
         category = "clock_skew"
+    elif total_delay is not None and (
+        (slack is not None and slack < 0 and total_delay < 0.05 * abs(slack))
+        or (
+            arrival is not None
+            and arrival > 0
+            and (
+                (is_io_path and total_delay < 0.25 * arrival)
+                or (levels_val == 0 and total_delay < 0.1 * arrival)
+            )
+        )
+        or (
+            arrival is None
+            and levels_val == 0
+            and (is_io_path or cross_clock)
+            and (slack is None or slack >= 0 or total_delay < 0.5 * abs(slack))
+        )
+    ):
+        category = "io_or_clock_constraint"
     elif ratio is None or ratio == 0.5:
         category = "unknown"
     else:
         category = "interconnect_dominated" if ratio > 0.5 else "logic_dominated"
+    issue_id = path.get("issue_id") or path.get("issueId")
+    path_id = path.get("path_id") or path.get("pathId")
     return {
-        "pathId": str(
-            path.get("issue_id")
-            or path.get("issueId")
-            or path.get("path_id")
-            or path.get("pathId")
-            or path.get("end_point")
-            or ""
-        )[:100],
-        "logicLevels": _number(path.get("logicLevels")) if not stages else levels,
+        "pathId": str(issue_id or path_id or end_pt)[:100],
+        "logicLevels": levels_val,
         "cellDelayNs": cell,
         "netDelayNs": net,
         "netDelayRatio": round(ratio, 3) if ratio is not None else None,
@@ -116,22 +143,21 @@ def attach_sta_attribution(
 ) -> None:
     sta = (result.get("qor") or {}).get("sta") or {}
     paths = result.get("criticalPaths") or sta.get("criticalPaths")
-    if workspace is None:
-        rows = _summarize_paths(paths)
-    else:
+    evidence = paths if isinstance(paths, list) else []
+    if workspace is not None:
         result.pop("staAttribution", None)
         result.pop("staCoverage", None)
         try:
             if snapshot is None:
                 snapshot = read_snapshot(workspace, workspace.name)
-            local_paths, coverage = timing_evidence(
+            evidence, coverage = timing_evidence(
                 workspace, snapshot, steps or step_states(snapshot)
             )
         except (OSError, ValueError):
             return
         if coverage:
             result["staCoverage"] = coverage
-        rows = _summarize_paths(local_paths)
+    rows = [_attribute(p) for p in evidence[:5] if isinstance(p, dict)]
     if rows:
         result.setdefault("staAttribution", rows[:limit])
         if isinstance(paths, list) and not OutputBudgeter(16384).fits_wire_budget(
@@ -142,12 +168,6 @@ def attach_sta_attribution(
                     for key in ("stages", "dominant_stages", "dominantStages"):
                         if isinstance(path.get(key), list):
                             path["stageCount"] = len(path.pop(key))
-
-
-def _summarize_paths(paths: object) -> list[Arguments]:
-    return (
-        [_attribute(p) for p in paths[:5] if isinstance(p, dict)] if isinstance(paths, list) else []
-    )
 
 
 def clock_settings(data: Arguments) -> tuple[bool | None, float | None]:
