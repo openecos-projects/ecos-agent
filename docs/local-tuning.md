@@ -55,6 +55,11 @@ delegated and cloud sessions remain with their existing owners.
 
 ## Trial selection
 
+Use a 17-step baseline for new trials. PlaceOpt runs `placement`, `cts` and
+`routing`. Placement includes legalization, and CTS legalizes the design
+again after clock tree insertion. Compare effective standard-cell utilization
+at matching steps. Keep historical 22-step reports for read-only review.
+
 * The planner reads the workspace snapshot and the step-scoped placement
   catalog. It checks the effective value, declared bounds, available choices
   and the requested flow range. It excludes scoring-only `qor.profile` and
@@ -77,7 +82,10 @@ delegated and cloud sessions remain with their existing owners.
   permits. Only if that point is retained and congestion persists can a
   later round try 0.40. Inspect `decision.coreUtilization` for the action
   and reason. A negative setup slack alone leaves utilization unchanged.
-* Hold deficits prioritize additional repair margin. Setup, skew, area and
+* Hold deficits prioritize additional repair margin. For
+  `timing_opt.hold_margin`, check ECC's `firstAffected` in the selected range.
+  Without a matching owner, the planner tries `routing`, then `cts`, then
+  `placement`. An unrecognized owner excludes the parameter. Setup, skew, area and
   power trials target mapping, placement and clock-tree parameters. Each
   candidate forks the same baseline and carries forward validated changes.
   The planner leaves RTL, clocks and corner selection intact.
@@ -201,11 +209,16 @@ no basis for adoption.
 
 ## Keep runs comparable
 
+Run `ecos-agent doctor` to check PlaceOpt availability. Discovery tries the
+absolute `ECC_PLACEOPT_BINARY` override, then
+`$CHIPCOMPILER_ECC_PLACEOPT_ROOT/bin/ecc-placeopt`, then `ecc-placeopt` on
+the trusted `PATH`.
+
 Keep the same CPU affinity and thread budget when creating the baseline, running
-it and launching the host. ECC can recompute placement and legalization defaults
-at fork time. A positive integer `ECC_THREADS` set by the host is forwarded to
-the local ECC process and detached worker. The planner never raises the CPU
-allocation or tunes the thread count.
+it and launching the host. ECC can recompute PlaceOpt thread defaults for
+placement, CTS and routing at fork time. The agent forwards a positive integer
+`ECC_THREADS` set by the host to the local ECC process and detached worker.
+The planner never raises the CPU allocation or tunes the thread count.
 
 Point `--ecc-bin` at a stable build. New sessions check launcher metadata
 and the available identifiers from `ecc version --json` before forking, after

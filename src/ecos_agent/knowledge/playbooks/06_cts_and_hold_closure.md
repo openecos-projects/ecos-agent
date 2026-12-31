@@ -1,6 +1,7 @@
 # Review CTS and hold closure
 
-Establish the pre-CTS timing context and the post-CTS clock topology.
+In the 17-step flow, PlaceOpt integrates post-CTS legalization into `cts`.
+Check for the `LEGALIZED` design before reviewing the post-CTS clock topology.
 
 ## Inspect the clock implementation
 
@@ -23,7 +24,11 @@ Establish the pre-CTS timing context and the post-CTS clock topology.
 
 ## Try and verify a correction
 
-- Read parameter metadata for supported CTS and hold controls.
+- Use `ecc_param_list` to check support and `firstAffected` for
+  `timing_opt.hold_margin`. Target `routing` or `cts`, or start at
+  `placement` when ECC identifies it as the first affected step.
+- Treat standalone `timing_optimization` reports from historical 22-step
+  workspaces as read-only evidence. Use the original step ID for log reads.
 - Fork from the earliest affected step and modify the selected keys.
 - Rerun through the timing stage used for verification.
 - Compare setup, hold, slew, buffer count, area, and routing impact.

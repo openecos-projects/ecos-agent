@@ -19,7 +19,7 @@ from ecos_agent.sessions.standalone.project_quality import preview
 from ecos_agent.sessions.standalone.strategy import focus
 
 SUPPORT = {"schemaVersion": 1, "catalogued": True, "native": "unknown", "recommendable": True}
-OWNER = "timing_optimization"
+OWNER = "routing"
 
 
 def setup_state(**metadata):
@@ -50,13 +50,60 @@ def setup_state(**metadata):
         {"support": {**SUPPORT, "recommendable": False}},
         {"support": {**SUPPORT, "schemaVersion": 2}},
         {"support": None},
-        {"firstAffected": "placement"},
+        {"firstAffected": "sta"},
+        {"firstAffected": None},
     ],
 )
 def test_explicitly_unsupported_knobs_and_unknown_schemas_are_not_scheduled(metadata):
     state = setup_state(**metadata)
     assert all(SKEW in choice for choice in proposals(state))
     assert proposals(setup_state())[0] == {MARGIN: 0.05}
+
+
+@pytest.mark.parametrize(
+    "stages,metadata,expected",
+    [
+        (["placement", "cts", "routing"], {}, "routing"),
+        (["cts", "routing"], {"firstAffected": "cts"}, "cts"),
+        (["placement", "cts", "routing"], {"firstAffected": "placement"}, "placement"),
+        (["placement", "cts"], {}, "cts"),
+        (["placement"], {}, "placement"),
+        (["routing"], {"firstAffected": "timing_optimization"}, "routing"),
+        (["cts", "timing_optimization", "routing"], {}, "timing_optimization"),
+        (["cts", "timing_optimization", "routing"], {"firstAffected": "cts"}, "cts"),
+    ],
+)
+def test_hold_proposal_and_preview_use_same_owner(stages, metadata, expected):
+    state = setup_state()
+    state["_range"] = stages
+    state["_catalog"] = catalog_for_session(
+        [dict(param=MARGIN, value=0, support=SUPPORT, **metadata)], {}
+    )
+    candidate = {"params": proposals(state)[0]}
+    assert candidate["params"] == {MARGIN: 0.05}
+    change = dict(key=MARGIN, before=0, after=0.05, firstAffected=expected, changed=True)
+    block = dict(valid=True, errors=[], firstAffected=expected, changes=[change])
+    quality = dict(
+        schemaVersion=1, workspaceId="base", workspaceRevision=15, parameters=dict(preview=block)
+    )
+    runner, project = Mock(timeout=60), Mock()
+    runner.run.return_value = [{"quality": quality}]
+    project.cli_args.return_value = []
+    assert preview(runner, project, state, candidate)
+    assert candidate["parameterPreview"] == {"valid": True, "firstAffected": expected}
+    block["firstAffected"] = "sta"
+    assert not preview(runner, project, state, candidate)
+
+
+@pytest.mark.parametrize("support", [True, False])
+def test_invalid_catalog_owner_stops_preview_before_calling_ecc(support):
+    state = setup_state(firstAffected="sta")
+    if not support:
+        del state["_catalog"][0]["support"]
+    runner = Mock()
+    assert not preview(runner, Mock(), state, {"params": {MARGIN: 0.05}})
+    assert state["lastFailure"]["reason"] == "invalid_owner"
+    runner.run.assert_not_called()
 
 
 @pytest.mark.parametrize(

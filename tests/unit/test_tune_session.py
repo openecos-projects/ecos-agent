@@ -243,7 +243,7 @@ def test_fork_with_different_cpu_defaults_stops_before_execution(local, tmp_path
     snapshot = json.loads(base.read_text())
     snapshot["workspaceSpec"] = {
         "parameters": {
-            "legalization:legalization.num_threads": 8,
+            "cts:placeopt.num_threads": 8,
             "placement:place.target_density": 0.60,
         }
     }
@@ -255,7 +255,7 @@ def test_fork_with_different_cpu_defaults_stops_before_execution(local, tmp_path
     assert result["status"] == "failed" and result["stopReason"] == "parameter_mismatch"
     assert result["lastFailure"]["phase"] == "before_run"
     assert result["lastFailure"]["threadChanges"] == {
-        "legalization:legalization.num_threads": {"expected": 8, "observed": 6}
+        "cts:placeopt.num_threads": {"expected": 8, "observed": 6}
     }
     assert result["candidatesEvaluated"] == 0 and not result["bestCandidateWorkspaceId"]
     (candidate,) = result["rounds"][0]["candidates"]

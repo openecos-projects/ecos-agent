@@ -1757,24 +1757,24 @@
     {
       "filename": "05_placement_and_congestion.md",
       "slug": "placement_and_congestion",
-      "sha256": "655792f21f3bd77e28c01a71f36b85b0feaa44ff98f295cb98088078aa6d25b9",
-      "bytes": 1624,
+      "sha256": "023d8185d81830f2f1e101f0be34a479af19295d1714237a651c9d967d750691",
+      "bytes": 1904,
       "uri": "ecc://playbooks/placement_and_congestion",
       "promptName": "playbook_placement_and_congestion"
     },
     {
       "filename": "06_cts_and_hold_closure.md",
       "slug": "cts_and_hold_closure",
-      "sha256": "4177b2621e980d1bd8a0d0342987a625626117d59d66be5385d8f64b34d8bb86",
-      "bytes": 1594,
+      "sha256": "28e1dda6f76db0623cf51ee3fa5a1ff407e396560329ec65a27abd540149752a",
+      "bytes": 1960,
       "uri": "ecc://playbooks/cts_and_hold_closure",
       "promptName": "playbook_cts_and_hold_closure"
     },
     {
       "filename": "07_drc_lvs_signoff.md",
       "slug": "drc_lvs_signoff",
-      "sha256": "e0aa455f5fbb928c6901b21b6e2708b9e2e3e3fb8d9e0b5a4857e79314924b7c",
-      "bytes": 1614,
+      "sha256": "4293c4cc8ad31f2e33a51da58e085d93237aa2c828aeaf8a860c5e6b3b7bc179",
+      "bytes": 2143,
       "uri": "ecc://playbooks/drc_lvs_signoff",
       "promptName": "playbook_drc_lvs_signoff"
     },

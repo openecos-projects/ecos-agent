@@ -5,7 +5,7 @@ from subprocess import CompletedProcess
 from unittest.mock import Mock
 
 import pytest
-from ecc_fixture import write_json
+from ecc_fixture import PLACEOPT_STEPS, write_json
 
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.preflight import preflight_summary
@@ -91,6 +91,15 @@ def test_legacy_and_topology_dependencies():
     assert not blocker({"preflight": {"checks": checks}}, {"emir"})
 
 
+@pytest.mark.parametrize("step", ["placement", "cts", "routing"])
+def test_placeopt_preflight_blocks_dependent_stages(step):
+    flow = dict.fromkeys(PLACEOPT_STEPS)
+    downstream = downstream_steps({}, flow, ["sta"])
+    issue = dict(code="tool.not_available", cause_step=step, severity="blocker")
+    failure = blocker(diagnosis(issue), downstream)
+    assert failure["lastFailure"]["failedStep"] == step
+
+
 @pytest.fixture
 def project(tmp_path):
     write_json(
@@ -139,6 +148,46 @@ def engine(project, gate, diagnosis_result):
 
     runner.run = run
     return LocalTune(Mock(read=LocalRead(project.path, runner, {}), runner=runner))
+
+
+def test_historical_workspace_remains_readable_without_starting_a_new_run(project, backend):
+    registry, run = backend
+    names = [
+        *PLACEOPT_STEPS[:4],
+        "preplace",
+        "diff_opt",
+        "diff_sizing",
+        "placement",
+        "legalization",
+        "cts",
+        "timing_optimization",
+        *PLACEOPT_STEPS[6:],
+    ]
+    assert len(names) == 22
+    steps = [{"name": step, "state": "Success"} for step in names]
+    metric = dict(id="effective_std_cell_utilization", scope="timing_optimization")
+    snapshot = project.workspace("base") / "home/engineering-snapshot.json"
+    write_json(
+        snapshot, dict(flow=dict(steps=steps), metrics=[dict(metric, unit="ratio", value=0.8)])
+    )
+    saved = snapshot.read_bytes()
+    replies = {
+        "diagnose": {},
+        "status": steps,
+        "log": [],
+        "report": [{"step": "legalization"}],
+        "version": {"version": "1.0"},
+    }
+    run.side_effect = lambda argv, **_: CompletedProcess(argv, 0, json.dumps(replies[argv[1]]))
+    reader = registry("read-only")
+    args = {"workspaceId": "base"}
+    result = reader.call("ecc_diagnose", args)
+    assert json.loads(result["content"][0]["text"])["metrics"]["timingOptUtilization"] == 0.8
+    result = reader.call("ecc_read_report", {**args, "stepId": "legalization"})
+    assert json.loads(result["content"][0]["text"]) == replies["report"]
+    result = registry("candidate").call("ecc_tune_session", {**args, "action": "start"})
+    assert result["isError"] and "17-step PlaceOpt" in result["content"][0]["text"]
+    assert snapshot.read_bytes() == saved and not list(project.path.glob("cand_*"))
 
 
 @pytest.mark.parametrize(

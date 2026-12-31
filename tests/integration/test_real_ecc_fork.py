@@ -2,7 +2,6 @@
 
 import json
 import os
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -10,6 +9,7 @@ import pytest
 from ecos_agent.adapters.ecc_backend.client import EccSubprocessRunner
 from ecos_agent.adapters.ecc_backend.mutate import LocalMutate
 from ecos_agent.adapters.ecc_backend.read import LocalRead
+from ecos_agent.core import toml as tomllib
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import PolicyTier
 from ecos_agent.runtime.discovery import resolve_ecc_bin

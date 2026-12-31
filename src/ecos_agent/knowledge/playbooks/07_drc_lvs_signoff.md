@@ -11,6 +11,18 @@ Start from the workspace revision intended for export.
 4. Read the DRC and LVS step reports and the relevant logs.
 5. Record the PDK, deck, top cell, and input artifact revisions.
 
+## Check logical equivalence
+
+In the 17-step flow, inspect any enabled `lec` or anchored checkpoints
+(`lec@synthesis`, `lec@pre_floorplan`, `lec@macro_placement`,
+`lec@post_floorplan`, `lec@placement`, `lec@cts`, `lec@routing`).
+Review `post_route_lec` separately for signoff.
+
+Keep the original checkpoint IDs when reading historical results. When
+planning a new run, map `lec@preplace`, `lec@diff_opt`, and `lec@diff_sizing`
+to `lec@placement`, `lec@legalization` to `lec@cts`, and
+`lec@timing_optimization` to `lec@routing`.
+
 ## Triage DRC and LVS findings
 
 - Call `ecc_diagnose` with `maxDrcHotspots=5` and `maxFindings=5` for an

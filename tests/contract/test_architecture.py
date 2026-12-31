@@ -3,8 +3,9 @@
 import ast
 import importlib.util
 import sys
-import tomllib
 from pathlib import Path
+
+from ecos_agent.core import toml as tomllib
 
 ROOT = Path(__file__).parents[2]
 SRC = ROOT / "src" / "ecos_agent"
@@ -26,7 +27,7 @@ def imports(path):
 
 def test_only_stdlib():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["requires-python"] == ">=3.11"
+    assert project["dependencies"] == [] and project["requires-python"] == ">=3.10"
     assert set(project["scripts"]) == {"ecos-agent", "ecc-mcp"}
     for path in SRC.rglob("*.py"):
         for name in imports(path):

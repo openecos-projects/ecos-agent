@@ -1,5 +1,5 @@
 import pytest
-from ecc_fixture import write_json
+from ecc_fixture import PLACEOPT_STEPS, write_json
 
 from ecos_agent.adapters.ecc_backend.quality import measurements, read_snapshot
 from ecos_agent.core.errors import ToolError
@@ -7,24 +7,7 @@ from ecos_agent.sessions.standalone.evidence import goal_check, snapshot_evidenc
 from ecos_agent.sessions.standalone.goals import resolve_goals
 from ecos_agent.sessions.standalone.ranking import rank_finished
 
-STEPS = dict.fromkeys(
-    [
-        "synthesis",
-        "pre_floorplan",
-        "placement",
-        "timing_optimization",
-        "routing",
-        "lvs",
-        "drc",
-        "antenna_check",
-        "post_route_lec",
-        "sta",
-        "power_analysis",
-        "emir",
-        "harden",
-    ],
-    "Success",
-)
+STEPS = dict.fromkeys(PLACEOPT_STEPS, "Success")
 BASE = dict(
     setupWnsNs=0.03,
     holdWnsNs=0.04,
@@ -61,7 +44,8 @@ def test_snapshot_reads_authoritative_totals_units_corner_and_scope():
             row("sta_hold_wns", float("nan"), "ns"),
             row("sta_hold_wns", -0.5, "ns", stale=True),
             row("effective_std_cell_utilization", 0.79, "ratio", scope="placement"),
-            row("effective_std_cell_utilization", 0.85, "ratio", scope="timing_optimization"),
+            row("effective_std_cell_utilization", 0.82, "ratio", scope="cts"),
+            row("effective_std_cell_utilization", 0.85, "ratio", scope="routing"),
             row("effective_std_cell_utilization", 0.91, "ratio", scope="final_route"),
             row("power_analysis_computed_total_uw", 1046.7, "uW"),
             row("power_total_uw", 900, "uW"),
@@ -81,10 +65,29 @@ def test_snapshot_reads_authoritative_totals_units_corner_and_scope():
         setupWnsNs=-1,
         setupCorner="slow",
         placementUtilization=0.79,
-        timingOptUtilization=0.85,
+        ctsUtilization=0.82,
+        routingUtilization=0.85,
         powerMw=pytest.approx(1.0467),
         postRouteLec="pass",
     )
+
+
+@pytest.mark.parametrize(
+    "scope,field",
+    [
+        ("placement", "placementUtilization"),
+        ("cts", "ctsUtilization"),
+        ("routing", "routingUtilization"),
+        ("timing_optimization", "timingOptUtilization"),
+    ],
+)
+def test_utilization_requires_current_evidence_for_its_own_stage(scope, field):
+    metric = row("effective_std_cell_utilization", 0.8, "ratio", scope=scope)
+    snapshot = {"metrics": [metric]}
+    assert measurements(snapshot, {scope: "Success"}) == {field: 0.8}
+    assert measurements(snapshot, {scope: "stale"}) == {}
+    metric["unit"] = "%"
+    assert measurements(snapshot, {scope: "Success"}) == {}
 
 
 def test_stale_and_missing_steps_do_not_earn_credit(tmp_path):

@@ -1,7 +1,13 @@
 """Summarize comparison provenance before individual numeric deltas."""
 
 from ecos_agent.adapters.ecc_backend.brief import Brief, fields, records
+from ecos_agent.adapters.ecc_backend.quality import UTILIZATION_FIELDS
 from ecos_agent.core.models import Arguments
+
+_SCOPES = {
+    "die_area": ("pre_floorplan",),
+    "effective_std_cell_utilization": ("pre_floorplan", *UTILIZATION_FIELDS),
+}
 
 _PRIORITY = (
     "sta_setup_wns",
@@ -67,9 +73,7 @@ def comparison(out: Brief, value: object, _args: Arguments) -> None:
         for metric in metrics:
             if metric.get("id") != name:
                 continue
-            if name in ("die_area", "effective_std_cell_utilization") and metric.get(
-                "scope"
-            ) not in ("pre_floorplan", "timing_optimization"):
+            if name in _SCOPES and metric.get("scope") not in _SCOPES[name]:
                 continue
             item = fields(metric, "id scope corner baseline_unit current_unit trend")
             item.update({k: metric.get(k) for k in ("baseline", "current", "delta")})

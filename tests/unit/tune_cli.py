@@ -54,7 +54,7 @@ elif args[:2] == ["workspace", "delete"]:
     data["workspaces"] = [r for r in data["workspaces"] if r["workspace_id"] != name]
     write_json(manifest, data)
 elif args[0] == "status":
-    steps = ("synthesis", "pre_floorplan", "placement", "sta")
+    steps = ("synthesis", "pre_floorplan", "placement", "cts", "routing", "sta")
     result = [{"step": s, "status": "success"} for s in steps]
 elif args[0] == "diagnose":
     result = {}
@@ -94,7 +94,7 @@ elif args[:2] == ["param", "apply"]:
         record = json.loads(path.read_text())
         record["workspaceSpec"] = {
             "parameters": {
-                "legalization:legalization.num_threads": 6,
+                "cts:placeopt.num_threads": 6,
                 "placement:place.target_density": 0.65,
             }
         }

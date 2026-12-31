@@ -51,7 +51,7 @@ def test_failure_record_preserves_diagnostic_v2_fields() -> None:
                 "code": "tool.segfault",
                 "confidence": "confirmed",
                 "origin": "runtime_fact",
-                "summary": "Sizer crashed with SIGSEGV",
+                "summary": "ecc-placeopt crashed with SIGSEGV",
                 "termination_refs": ["term_1"],
                 "facts": {"signal": 11},
                 "repro_ref": ".quarantine/att_1/repro/repro-manifest.v1.json",

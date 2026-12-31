@@ -6,7 +6,6 @@ import shlex
 import subprocess
 import tempfile
 import time
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from ecos_agent.adapters.rtl.source_text import RTL_SUFFIXES, source_path, valid
 from ecos_agent.core.atomic import write_bytes_atomic
 from ecos_agent.core.errors import ToolError
 from ecos_agent.core.models import Arguments
+from ecos_agent.core.toml import loads as loads_toml
 from ecos_agent.runtime.discovery import discover
 from ecos_agent.runtime.filesystem import read_bytes
 from ecos_agent.runtime.process import run_bounded
@@ -42,7 +42,7 @@ def _rtl_path(guard: PathGuard, name: str) -> Path:
 
 def _inputs(project: LocalProject, args: Arguments, guard: PathGuard):
     config = guard.resolve_unlinked("ecc.toml")
-    design = tomllib.loads(read_text(config)).get("design", {}) if config.is_file() else {}
+    design = loads_toml(read_text(config)).get("design", {}) if config.is_file() else {}
     base = project.manifest.get("base_design", {})
     top = args.get("topModule", design.get("top", base.get("top_module")))
     if top is not None and (not isinstance(top, str) or top.startswith("-")):

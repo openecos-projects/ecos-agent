@@ -6,6 +6,26 @@ import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+PLACEOPT_STEPS = (
+    "synthesis",
+    "pre_floorplan",
+    "macro_placement",
+    "post_floorplan",
+    "placement",
+    "cts",
+    "routing",
+    "filler",
+    "lvs",
+    "drc",
+    "antenna_check",
+    "post_route_lec",
+    "rcx",
+    "sta",
+    "power_analysis",
+    "emir",
+    "harden",
+)
+
 
 def write_json(path, data):
     staged = NamedTemporaryFile("w", dir=path.parent, delete=False)

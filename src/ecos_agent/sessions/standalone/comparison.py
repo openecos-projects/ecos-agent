@@ -12,6 +12,14 @@ from ecos_agent.runtime.project import LocalProject
 from ecos_agent.security.path_guard import PathGuard
 
 _THREAD_KEYS = (
+    "placeopt.num_threads",
+    "placeopt.sta_threads",
+    "placeopt.rt_threads",
+    "placement:placeopt.num_threads",
+    "cts:placeopt.num_threads",
+    "routing:placeopt.num_threads",
+    "cts.num_threads",
+    "routing.num_threads",
     "place.num_threads",
     "placement:place.num_threads",
     "legalization.num_threads",

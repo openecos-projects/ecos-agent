@@ -1,6 +1,6 @@
 # Developing ecos-agent
 
-Use Python 3.11 syntax and the standard library under src/. Keep development
+Use Python 3.10 syntax and the standard library under src/. Keep development
 tools in the uv dev group. Never import an engine implementation in this
 repository. Test executable boundaries with self-contained doubles and separate
 black-box tests. Keep each Python module under 400 lines.

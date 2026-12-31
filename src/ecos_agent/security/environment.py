@@ -41,6 +41,20 @@ _FRONTEND = {
 }
 
 
+def in_bundle(path: Path) -> bool:
+    bundle = getattr(sys, "_MEIPASS", None)
+    return bool(bundle and path.resolve().is_relative_to(Path(bundle).resolve()))
+
+
+def placeopt_overrides() -> dict[str, str]:
+    """Keep discovery and ECC children on the same absolute host settings."""
+    return {
+        key: value
+        for key in ("ECC_PLACEOPT_BINARY", "CHIPCOMPILER_ECC_PLACEOPT_ROOT")
+        if (value := os.getenv(key)) and os.path.isabs(value) and not in_bundle(Path(value))
+    }
+
+
 def trusted_path() -> str:
     entries = []
     for entry in os.get_exec_path():
@@ -49,6 +63,7 @@ def trusted_path() -> str:
             if (
                 path.is_absolute()
                 and path.resolve() != Path.cwd()
+                and not in_bundle(path)
                 and not path.stat().st_mode & stat.S_IWOTH
             ):
                 entries.append(entry)
@@ -69,6 +84,7 @@ def child_environment(role: str = "backend") -> dict[str, str]:
     # ECC derives defaults from CPU affinity unless the trusted host supplied
     # a thread budget. Keep it consistent across fork, apply and detached runs.
     if role in ("backend", "worker"):
+        env.update(placeopt_overrides())
         threads = os.environ.get("ECC_THREADS", "").strip()
         if threads.isascii() and threads.isdigit() and threads.strip("0"):
             env["ECC_THREADS"] = threads
