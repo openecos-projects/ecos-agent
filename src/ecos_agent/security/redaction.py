@@ -9,10 +9,15 @@ _CREDENTIAL = (
     r"[_-]?token|client[_-]?secret|token|password|passwd|secret|authorization)"
 )
 _SECRET = re.compile(r"(?i)(?:^|[_-])" + _CREDENTIAL + "$")
+_VALUE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\]|[^\s"',;}\]]+)"""
+_AUTHORIZATION = re.compile(
+    r"""(?i)((?<![\w-])[\w-]*authorization["']?[ \t]*[:=][ \t]*)"""
+    # Digest credentials can contain several comma-separated, quoted parameters.
+    r"(?:(?:basic|bearer|token)[ \t]+" + _VALUE + r"|digest[ \t]+[^\r\n]+)"
+)
 _BEARER = re.compile(r"""(?i)(\bbearer\s+)(?:\[redacted\]|[^\s"',;}\]]+)""")
 _ASSIGNMENT = re.compile(
-    r"""(?i)((?<![\w-])[\w-]*""" + _CREDENTIAL + r"""["']?\s*[:=]\s*)"""
-    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[redacted\]|[^\s"',;}\]]+)"""
+    r"""(?i)((?<![\w-])[\w-]*""" + _CREDENTIAL + r"""["']?\s*[:=]\s*)""" + _VALUE
 )
 _TOKEN = re.compile(
     r"(?<![A-Za-z0-9])(?:(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-)[\w.-]+"
@@ -31,6 +36,7 @@ def redact(value: Any) -> Any:
         if isinstance(item, str):
             for secret in secrets:
                 item = item.replace(secret, "[redacted]")
+            item = _AUTHORIZATION.sub(r"\1[redacted]", item)
             item = _BEARER.sub(r"\1[redacted]", item)
             item = _ASSIGNMENT.sub(r"\1[redacted]", item)
             return _TOKEN.sub("[redacted]", item)

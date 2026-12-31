@@ -64,3 +64,21 @@ def test_standalone_patterns(credential):
     assert credential not in json.dumps(result)
     assert "[redacted]" in result[0]
     assert redact(result) == result
+
+
+@pytest.mark.parametrize(
+    "header", ["Authorization: ", "Authorization=", "HTTP_AUTHORIZATION=", "Proxy-Authorization: "]
+)
+@pytest.mark.parametrize(
+    "credential",
+    [
+        "Basic dXNlcjpwYXNz",
+        "bEaReR never-visible",
+        "TOKEN never-visible",
+        'Digest username="private user", nonce="never-visible", response="private"',
+    ],
+)
+def test_authorization_header_masks_entire_credential(header, credential):
+    result = redact(header + credential)
+    assert result == header + "[redacted]"
+    assert redact(result) == result
