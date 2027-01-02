@@ -31,9 +31,11 @@ def ownership() -> SessionReceipt:
 def require_owner(state: Arguments, provider: str) -> None:
     if state.get("provider") != provider:
         raise ToolError("Session belongs to a different or unknown provider")
+    contract_version = state.get("contractVersion")
     if (
         state.get("schemaVersion") != 1
-        or state.get("contractVersion", "").split(".")[0] != CONTRACT_VERSION.split(".")[0]
+        or not isinstance(contract_version, str)
+        or contract_version.split(".")[0] != CONTRACT_VERSION.split(".")[0]
         or not state.get("idempotencyKey")
         or not state.get("providerVersion")
     ):

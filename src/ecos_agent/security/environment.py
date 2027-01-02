@@ -41,18 +41,35 @@ _FRONTEND = {
 }
 
 
+_RUNTIME_PATH_OVERRIDES = (
+    "ECOS_RUNTIME_ROOT",
+    "CHIPCOMPILER_RUNTIME_ROOT",
+    "CHIPCOMPILER_KEPLER_FORMAL_ROOT",
+    "KLAYOUT_BIN",
+)
+
+
 def in_bundle(path: Path) -> bool:
     bundle = getattr(sys, "_MEIPASS", None)
     return bool(bundle and path.resolve().is_relative_to(Path(bundle).resolve()))
 
 
-def placeopt_overrides() -> dict[str, str]:
-    """Keep discovery and ECC children on the same absolute host settings."""
+def _host_path_overrides(keys: tuple[str, ...]) -> dict[str, str]:
     return {
         key: value
-        for key in ("ECC_PLACEOPT_BINARY", "CHIPCOMPILER_ECC_PLACEOPT_ROOT")
+        for key in keys
         if (value := os.getenv(key)) and os.path.isabs(value) and not in_bundle(Path(value))
     }
+
+
+def placeopt_overrides() -> dict[str, str]:
+    """Keep discovery and ECC children on the same absolute host settings."""
+    return _host_path_overrides(("ECC_PLACEOPT_BINARY", "CHIPCOMPILER_ECC_PLACEOPT_ROOT"))
+
+
+def runtime_overrides() -> dict[str, str]:
+    """Forward absolute non-bundle runtime roots and companion tool binaries."""
+    return _host_path_overrides(_RUNTIME_PATH_OVERRIDES)
 
 
 def trusted_path() -> str:
@@ -85,6 +102,7 @@ def child_environment(role: str = "backend") -> dict[str, str]:
     # a thread budget. Keep it consistent across fork, apply and detached runs.
     if role in ("backend", "worker"):
         env.update(placeopt_overrides())
+        env.update(runtime_overrides())
         threads = os.environ.get("ECC_THREADS", "").strip()
         if threads.isascii() and threads.isdigit() and threads.strip("0"):
             env["ECC_THREADS"] = threads
