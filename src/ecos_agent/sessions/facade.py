@@ -152,7 +152,7 @@ class LocalTune:
                 if state["status"] in ACTIVE:
                     try:
                         os.kill(state["_workerPid"], 0)
-                    except (ProcessLookupError, KeyError):
+                    except (ProcessLookupError, PermissionError, KeyError):
                         state.update(status="failed", stopReason="worker_interrupted")
                 refresh(self.read.project(args), state, self.writer.runner)
             store.save(state)

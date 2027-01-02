@@ -30,13 +30,17 @@ _SKIP = {
     "node_modules",
     "__pycache__",
 }
+_LIST_SKIP = frozenset({".generations", ".staging", ".quarantine"})
 
 
-def walk_files(guard: PathGuard, directory: Path) -> Iterator[Path]:
+def walk_files(
+    guard: PathGuard, directory: Path, *, extra_skip: frozenset[str] = frozenset()
+) -> Iterator[Path]:
+    skipped = _SKIP | extra_skip
     for root, dirs, names in os.walk(directory):
         folder = guard.resolve_unlinked(root)
         dirs[:] = sorted(name for name in dirs if not (folder / name).is_symlink())
-        dirs[:] = [name for name in dirs if name not in _SKIP]
+        dirs[:] = [name for name in dirs if name not in skipped]
         for name in sorted(names):
             path = folder / name
             if not path.is_symlink() and path.is_file():
@@ -58,12 +62,15 @@ def read_text(path: Path) -> str:
 
 def file_list(guard: PathGuard, args: Arguments) -> Arguments:
     root = guard.allowed_root
+    if any(part in _LIST_SKIP for part in root.parts):
+        query = args.get("query", "").casefold()
+        return {"matches" if query else "files": [], "truncated": False}
     prefix = args.get("prefix", "")
     guard.resolve_unlinked(prefix)
     limit = min(args.get("maxResults", 100), 1000)
     query = args.get("query", "").casefold()
     results: list[str | Arguments] = []
-    for path in walk_files(guard, root):
+    for path in walk_files(guard, root, extra_skip=_LIST_SKIP):
         relative = path.relative_to(root).as_posix()
         if not relative.startswith(prefix) or path.suffix.lower() not in TEXT_SUFFIXES:
             continue
@@ -95,6 +102,8 @@ def file_read(guard: PathGuard, args: Arguments) -> Arguments:
 def file_patch(guard: PathGuard, args: Arguments) -> Arguments:
     path, full = patch_input(args)
     destination = guard.resolve_unlinked(path)
+    if any(part in _LIST_SKIP for part in destination.parts):
+        raise ToolError("Cannot patch protected generation storage directory")
     # Atomic replacement changes the inode. Lock its stable parent so concurrent
     # MCP writers cannot both validate the same base before replacing the file.
     with directory_fd(destination.parent, lock=True) as directory:

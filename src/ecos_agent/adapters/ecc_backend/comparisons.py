@@ -12,6 +12,8 @@ _SCOPES = {
 _PRIORITY = (
     "sta_setup_wns",
     "sta_hold_wns",
+    "sta_frequency_mhz",
+    "sta_reg2reg_frequency_mhz",
     "drc_count",
     "lvs_count",
     "sta_setup_tns",

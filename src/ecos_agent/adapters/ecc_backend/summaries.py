@@ -312,6 +312,8 @@ def report(out: Brief, value: object, args: Arguments) -> None:
         if name in (
             "sta_setup_wns",
             "sta_hold_wns",
+            "sta_frequency_mhz",
+            "sta_reg2reg_frequency_mhz",
             "drc_count",
             "lvs_count",
             "power_analysis_computed_total_uw",

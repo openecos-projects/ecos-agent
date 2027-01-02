@@ -22,7 +22,7 @@ from ecos_agent.core.errors import StructuredToolError, ToolError
 from ecos_agent.core.models import Arguments
 from ecos_agent.runtime.filesystem import open_binary
 from ecos_agent.runtime.project import LocalProject
-from ecos_agent.security.path_guard import PathGuard
+from ecos_agent.security.path_guard import PathGuard, read_object
 
 
 class LocalRead:
@@ -43,19 +43,23 @@ class LocalRead:
         guard = PathGuard(self.root)
         projects = []
         for path in [self.root, *sorted(self.root.iterdir())]:
-            if path.is_symlink() or not path.is_dir():
-                continue
-            if any(
-                guard.resolve_unlinked(path / name).is_file()
-                for name in ("project.json", "ecc.toml")
-            ):
-                project = LocalProject(self.root, str(path))
+            try:
+                if path.is_symlink() or not path.is_dir():
+                    continue
+                manifest_path = guard.resolve_unlinked(path / "project.json")
+                config_path = guard.resolve_unlinked(path / "ecc.toml")
+                if not manifest_path.is_file() and not config_path.is_file():
+                    continue
+                manifest = read_object(manifest_path) if manifest_path.is_file() else {}
+                name = manifest.get("name")
                 projects.append(
                     {
                         "projectId": str(path.relative_to(self.root)),
-                        "name": project.manifest.get("name", path.name),
+                        "name": name if isinstance(name, str) and name else path.name,
                     }
                 )
+            except (OSError, ToolError, ValueError):
+                continue
         return projects
 
     def project_info(self, args: Arguments) -> object:

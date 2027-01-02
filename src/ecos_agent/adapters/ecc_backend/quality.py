@@ -36,6 +36,7 @@ _METRICS = {
     "lvs_routing_open_count": ("routingOpens", "count", max, "lvs"),
     "antenna_violation_count": ("antennaCount", "count", max, "antenna_check"),
     "sta_frequency_mhz": ("frequencyMhz", "MHz", min, "sta"),
+    "sta_reg2reg_frequency_mhz": ("reg2regFrequencyMhz", "MHz", min, "sta"),
     "sta_setup_wns": ("setupWnsNs", "ns", min, "sta"),
     "sta_hold_wns": ("holdWnsNs", "ns", min, "sta"),
     "sta_setup_tns": ("setupTnsNs", "ns", min, "sta"),

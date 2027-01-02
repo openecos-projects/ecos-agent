@@ -48,7 +48,7 @@ class Brief:
             return
         primary = fields(
             data,
-            "setupWnsNs holdWnsNs drcCount lvsCount postRouteLec staCorners expectedCorners missingCorners",
+            "setupWnsNs holdWnsNs frequencyMhz reg2regFrequencyMhz drcCount lvsCount postRouteLec staCorners expectedCorners missingCorners",
         )
         for k, v in {**primary, **data}.items():
             self.put(key, {**self.data.get(key, {}), k: v})

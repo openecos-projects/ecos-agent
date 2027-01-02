@@ -1,5 +1,6 @@
 """Atomically replace session receipts under a stable, project-local directory lock."""
 
+import math
 import os
 import re
 from contextlib import contextmanager
@@ -57,14 +58,26 @@ class Store:
 
     def list_sessions(self, workspace: str | None) -> Arguments:
         summaries = []
-        for path in self.directory.glob("*.json"):
-            state = self.load(path.stem)
-            if workspace is None or state["workspaceId"] == workspace:
-                item = {
-                    key: state[key]
-                    for key in ("sessionId", "workspaceId", "label", "status", "stopReason")
-                }
-                summaries.append((state["_started"], item))
+        for path in sorted(self.directory.glob("*.json")):
+            # Preserve fail-closed symlink enforcement on session receipt paths.
+            self.guard.resolve_unlinked(path)
+            try:
+                state = self.load(path.stem)
+                started = state.get("_started")
+                if (
+                    not isinstance(started, (int, float))
+                    or isinstance(started, bool)
+                    or not math.isfinite(started)
+                ):
+                    continue
+                if workspace is None or state["workspaceId"] == workspace:
+                    item = {
+                        key: state[key]
+                        for key in ("sessionId", "workspaceId", "label", "status", "stopReason")
+                    }
+                    summaries.append((float(started), item))
+            except (OSError, ToolError, KeyError, TypeError, ValueError):
+                continue
         result: Arguments = {
             "sessions": [],
             "total": len(summaries),
